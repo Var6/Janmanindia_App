@@ -1,0 +1,20 @@
+/** Design-system barrel. Prefer these over hand-rolled markup. */
+export { default as Button } from "./Button";
+export type { ButtonProps, ButtonVariant, ButtonSize } from "./Button";
+export { default as IconButton } from "./IconButton";
+export { Badge, StatusBadge } from "./Badge";
+export { Card, CardHeader, CardFooter } from "./Card";
+export { default as Section } from "./Section";
+export { default as EmptyState } from "./EmptyState";
+export { default as Alert } from "./Alert";
+export { Spinner, SkeletonList, SkeletonForm, LoadingBlock } from "./LoadingState";
+export { default as Tabs } from "./Tabs";
+export type { TabItem } from "./Tabs";
+export { Dialog, ConfirmDialog, ReasonDialog, DialogProvider, useConfirm, useReason } from "./Dialog";
+export { default as Drawer } from "./Drawer";
+export { default as Field, Input, Textarea, Select } from "./Field";
+export { default as PageHeader } from "./PageHeader";
+export { default as StatCard } from "./StatCard";
+export { default as CollapsibleSection } from "./CollapsibleSection";
+export { Skeleton, SkeletonLines, SkeletonRow, SkeletonCard, SkeletonStats, SkeletonTable, SkeletonPageHeader, SkeletonPage } from "./Skeleton";
+export { useToast } from "./ToastProvider";

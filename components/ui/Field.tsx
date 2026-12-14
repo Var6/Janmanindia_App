@@ -55,8 +55,9 @@ export default function Field({ label, hint, example, required, children, error,
 /** Visual primitives. Polished focus states, hover feedback, disabled
  *  styling, and a uniform ring colour across input/textarea/select. */
 const BASE_INPUT = `
-  w-full px-3.5 py-2.5 rounded-xl
-  border border-(--border) bg-(--bg) text-(--text) text-sm
+  w-full px-3.5 py-2.5 rounded-[var(--radius-control)]
+  border border-(--border) bg-(--bg) text-(--text) text-base sm:text-sm
+  aria-invalid:border-(--error) aria-invalid:ring-2 aria-invalid:ring-(--error)/20
   placeholder:text-(--muted)/60 placeholder:italic
   hover:border-(--muted-2)
   focus:outline-none focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/25
@@ -64,7 +65,11 @@ const BASE_INPUT = `
   transition-all duration-150
 `.trim().replace(/\s+/g, " ");
 
-interface InputWithIconProps extends React.InputHTMLAttributes<HTMLInputElement> {
+/** Extra control props shared by Input / Textarea / Select. */
+type ControlExtras = { /** Error styling + aria-invalid */ invalid?: boolean; controlSize?: "sm" | "md" };
+const SIZE_CLS = { sm: "py-1.5 text-sm", md: "" } as const;
+
+interface InputWithIconProps extends React.InputHTMLAttributes<HTMLInputElement>, ControlExtras {
   /** Optional icon glyph rendered inside the input on the left (e.g. an emoji
    *  or a small inline SVG). Adds left padding automatically. */
   leftIcon?: React.ReactNode;
@@ -72,34 +77,21 @@ interface InputWithIconProps extends React.InputHTMLAttributes<HTMLInputElement>
 
 /** Pre-styled <input> matching Field. Supports an optional leftIcon for the
  *  search / search-with-magnifier pattern. */
-export function Input({ leftIcon, className, ...rest }: InputWithIconProps) {
-  if (!leftIcon) {
-    return <input {...rest} className={`${BASE_INPUT} ${className ?? ""}`.trim()} />;
-  }
+export function Input({ leftIcon, className, invalid, controlSize = "md", ...rest }: InputWithIconProps) {
+  const cls = `${BASE_INPUT} ${SIZE_CLS[controlSize]} ${leftIcon ? "pl-10" : ""} ${className ?? ""}`.trim();
+  if (!leftIcon) return <input {...rest} aria-invalid={invalid || undefined} className={cls} />;
   return (
     <div className="relative">
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-(--muted) pointer-events-none">
-        {leftIcon}
-      </span>
-      <input {...rest} className={`${BASE_INPUT} pl-10 ${className ?? ""}`.trim()} />
+      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-(--muted) pointer-events-none">{leftIcon}</span>
+      <input {...rest} aria-invalid={invalid || undefined} className={cls} />
     </div>
   );
 }
 
-export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return (
-    <textarea
-      {...props}
-      className={`${BASE_INPUT} resize-y min-h-20 ${props.className ?? ""}`.trim()}
-    />
-  );
+export function Textarea({ invalid, controlSize = "md", className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & ControlExtras) {
+  return <textarea {...props} aria-invalid={invalid || undefined} className={`${BASE_INPUT} ${SIZE_CLS[controlSize]} resize-y min-h-20 ${className ?? ""}`.trim()} />;
 }
 
-export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select
-      {...props}
-      className={`${BASE_INPUT} pr-9 cursor-pointer ${props.className ?? ""}`.trim()}
-    />
-  );
+export function Select({ invalid, controlSize = "md", className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & ControlExtras) {
+  return <select {...props} aria-invalid={invalid || undefined} className={`${BASE_INPUT} ${SIZE_CLS[controlSize]} pr-9 cursor-pointer ${className ?? ""}`.trim()} />;
 }
