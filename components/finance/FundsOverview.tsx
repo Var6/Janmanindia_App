@@ -13,7 +13,7 @@ interface Proj {
 /** Fund health across projects — total budget / spent / owed / remaining, plus
  *  a per-project utilisation bar. Shown on the director / finance / HR
  *  dashboards (each role sees the org-wide fund picture they need to act on). */
-export default function FundsOverview({ href }: { href?: string }) {
+export default function FundsOverview({ href, compact }: { href?: string; /** Rail variant: 2×2 totals, first 4 projects. */ compact?: boolean }) {
   const t = useT();
   const [projects, setProjects] = useState<Proj[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,13 +32,13 @@ export default function FundsOverview({ href }: { href?: string }) {
   if (projects.length === 0) return null;
 
   return (
-    <section className="rounded-2xl border p-5" style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
+    <section className={`rounded-[var(--radius-card)] border ${compact ? "p-4" : "p-5"}`} style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="flex items-center justify-between mb-3">
-        <h2 className="font-semibold text-(--text)">{t("Funds Overview")}</h2>
+        <h2 className="font-bold text-(--text) text-sm">{t("Funds Overview")}</h2>
         {href && <Link href={href} className="text-xs font-semibold hover:underline" style={{ color: "var(--accent)" }}>{t("Manage")} →</Link>}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+      <div className={`grid gap-2 sm:gap-3 mb-4 ${compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`}>
         <Cell label={t("Total budget")} value={inr(tot.budget)} />
         <Cell label={t("Spent")} value={inr(tot.spent)} color="var(--text)" />
         <Cell label={t("Owed")} value={inr(tot.owed)} color={tot.owed > 0 ? "var(--warning-text)" : "var(--muted)"} />
@@ -46,7 +46,7 @@ export default function FundsOverview({ href }: { href?: string }) {
       </div>
 
       <div className="space-y-2">
-        {projects.map((p) => {
+        {(compact ? projects.slice(0, 4) : projects).map((p) => {
           // Committed = paid + director-approved: approval already reserves
           // the money, so the bar reflects it immediately.
           const committed = p.spent + (p.owed ?? 0);
@@ -68,6 +68,9 @@ export default function FundsOverview({ href }: { href?: string }) {
             </div>
           );
         })}
+        {compact && projects.length > 4 && href && (
+          <Link href={href} className="block text-xs font-semibold hover:underline pt-1" style={{ color: "var(--accent)" }}>+{projects.length - 4} {t("more")} →</Link>
+        )}
       </div>
     </section>
   );

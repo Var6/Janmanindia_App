@@ -5,10 +5,12 @@ import { getServerT } from "@/lib/i18n-server";
 
 interface Props {
   userId: string;
+  /** Rail variant: tighter spacing, same data. */
+  compact?: boolean;
 }
 
 /** Server component — drop into any staff dashboard. */
-export default async function TodoWidget({ userId }: Props) {
+export default async function TodoWidget({ userId, compact }: Props) {
   if (!mongoose.Types.ObjectId.isValid(userId)) return null;
   const t = await getServerT();
   const me = new mongoose.Types.ObjectId(userId);
@@ -33,42 +35,36 @@ export default async function TodoWidget({ userId }: Props) {
   ]);
 
   const total = planned + inProgress;
-  const PRIORITY_DOT: Record<string, string> = {
-    low:    "var(--muted, #9ca3af)",
-    medium: "var(--info, #3b82f6)",
-    high:   "var(--error, #dc2626)",
-  };
+  const PRIORITY_DOT: Record<string, string> = { low: "var(--muted)", medium: "var(--info)", high: "var(--error)" };
+  const pad = compact ? "px-4" : "px-5";
 
   return (
-    <section className="rounded-2xl border border-(--border) bg-(--surface) overflow-hidden">
-      <div className="px-5 py-3 border-b border-(--border) flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h2 className="font-semibold text-(--text) text-sm">{t("My Todos")}</h2>
+    <section className="rounded-[var(--radius-card)] border border-(--border) bg-(--surface) overflow-hidden" style={{ boxShadow: "var(--shadow-sm)" }}>
+      <div className={`${pad} py-3 border-b border-(--border) flex items-center justify-between gap-2`}>
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-bold text-(--text) text-sm truncate">{t("My Todos")}</h2>
           {overdue > 0 && (
-            <span className="text-[11px] uppercase font-bold px-1.5 py-0.5 rounded-full text-white"
-              style={{ background: "var(--error, #dc2626)" }}>
+            <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
               {overdue} {t("overdue")}
             </span>
           )}
         </div>
-        <Link href="/activities" className="text-xs hover:underline" style={{ color: "var(--accent)" }}>
+        <Link href="/activities" className="text-xs font-semibold hover:underline underline-offset-2 shrink-0" style={{ color: "var(--accent)" }}>
           {t("Open planner")} →
         </Link>
       </div>
 
       <div className="grid grid-cols-3 divide-x divide-(--border)">
-        <div className="p-4 text-center">
-          <p className="text-2xl font-bold text-(--text)">{planned}</p>
-          <p className="text-[11px] uppercase tracking-wide text-(--muted) mt-1">{t("Planned")}</p>
-        </div>
-        <div className="p-4 text-center">
-          <p className="text-2xl font-bold" style={{ color: "var(--warning, #f59e0b)" }}>{inProgress}</p>
-          <p className="text-[11px] uppercase tracking-wide text-(--muted) mt-1">{t("In progress")}</p>
-        </div>
-        <div className="p-4 text-center">
-          <p className="text-2xl font-bold" style={{ color: "var(--success, #16a34a)" }}>{doneRecent}</p>
-          <p className="text-[11px] uppercase tracking-wide text-(--muted) mt-1">{t("Done")} · 7d</p>
-        </div>
+        {[
+          { n: planned,    label: t("Planned"),     color: "var(--text)" },
+          { n: inProgress, label: t("In progress"), color: "var(--warning-text)" },
+          { n: doneRecent, label: `${t("Done")} · 7d`, color: "var(--success-text)" },
+        ].map((c) => (
+          <div key={c.label} className={compact ? "px-2 py-3 text-center" : "p-4 text-center"}>
+            <p className={`${compact ? "text-xl" : "text-2xl"} font-bold tabular-nums`} style={{ color: c.color }}>{c.n}</p>
+            <p className="text-[11px] uppercase tracking-wide text-(--muted) mt-0.5">{c.label}</p>
+          </div>
+        ))}
       </div>
 
       {upcoming.length > 0 && (
@@ -76,14 +72,13 @@ export default async function TodoWidget({ userId }: Props) {
           {upcoming.map((u) => {
             const isOverdue = u.dueDate && new Date(u.dueDate) < new Date(new Date().toDateString());
             return (
-              <li key={String(u._id)} className="px-5 py-2.5 flex items-center justify-between gap-3">
+              <li key={String(u._id)} className={`${pad} py-2.5 flex items-center justify-between gap-3`}>
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: PRIORITY_DOT[u.priority] }} />
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: PRIORITY_DOT[u.priority] }} aria-hidden />
                   <p className="text-sm text-(--text) truncate">{u.title}</p>
                 </div>
-                <span className={`text-[11px] shrink-0 ${isOverdue ? "font-bold" : ""}`}
-                  style={isOverdue ? { color: "var(--error, #dc2626)" } : { color: "var(--muted)" }}>
-                  {u.dueDate ? new Date(u.dueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : u.status}
+                <span className={`text-[11px] shrink-0 tabular-nums ${isOverdue ? "font-bold" : ""}`} style={{ color: isOverdue ? "var(--error-text)" : "var(--muted)" }}>
+                  {u.dueDate ? new Date(u.dueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : t(u.status)}
                 </span>
               </li>
             );
@@ -92,7 +87,7 @@ export default async function TodoWidget({ userId }: Props) {
       )}
 
       {total === 0 && upcoming.length === 0 && (
-        <p className="px-5 py-6 text-center text-xs text-(--muted)">
+        <p className={`${pad} py-5 text-center text-xs text-(--muted)`}>
           {t("No active todos.")} <Link href="/activities" className="underline" style={{ color: "var(--accent)" }}>{t("Plan one")} →</Link>
         </p>
       )}

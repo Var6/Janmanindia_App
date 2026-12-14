@@ -1,32 +1,38 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { Briefcase, Calendar, CircleAlert, FileText, Inbox, IndianRupee, Receipt, RefreshCw, Scale, UserPlus, Users } from "lucide-react";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import Case from "@/models/Case";
 import User from "@/models/User";
+import Expense from "@/models/Expense";
+import EodReport from "@/models/EodReport";
+import Grievance from "@/models/Grievance";
+import HeadLawyer from "@/models/HeadLawyer";
 import NoDBBanner from "@/components/shared/NoDBBanner";
 import TodoWidget from "@/components/activities/TodoWidget";
 import QueriesBox from "@/components/shared/QueriesBox";
 import ActivityAssignmentBanner from "@/components/shared/ActivityAssignmentBanner";
 import FundsOverview from "@/components/finance/FundsOverview";
+import PageHeader from "@/components/ui/PageHeader";
+import StatCard from "@/components/ui/StatCard";
+import Button from "@/components/ui/Button";
+import { StatusBadge } from "@/components/ui/Badge";
+import StatGrid from "@/components/dashboard/StatGrid";
+import DashboardGrid from "@/components/dashboard/DashboardGrid";
+import QueueCard, { QueueRow } from "@/components/dashboard/QueueCard";
+import QuickActions from "@/components/dashboard/QuickActions";
 import { getServerT } from "@/lib/i18n-server";
 
-const STATUS_STYLES: Record<string, { bg: string; text: string }> = {
-  Open:      { bg: "var(--info-bg)",    text: "var(--info-text)"    },
-  Closed:    { bg: "var(--bg)",         text: "var(--muted)"        },
-  Escalated: { bg: "var(--error-bg)",   text: "var(--error-text)"   },
-  Pending:   { bg: "var(--warning-bg)", text: "var(--warning-text)" },
-  Dismissed: { bg: "var(--bg)",         text: "var(--muted)"        },
-};
-
-export default async function AdminDashboard() {
+export default async function DirectorDashboard() {
   const session = await getSessionFromCookies();
   if (!session || (session.role !== "director" && session.role !== "superadmin")) redirect("/login");
   const t = await getServerT();
 
   const dbOk = await tryConnectDB();
+  const now = new Date();
+  const weekOut = new Date(now.getTime() + 7 * 86400000);
 
-  const [allCases, litigationMembers, totalUsers, unassignedCount] = dbOk
+  const [allCases, litigationMembers, totalUsers, unassignedCount, expenseApprovals, openGrievances, newSignups, hearingsThisWeek, heads] = dbOk
     ? await Promise.all([
         Case.find({ isPrivate: { $ne: true } }).sort({ updatedAt: -1 }).limit(15)
           .populate("litigationMember", "name")
@@ -37,197 +43,126 @@ export default async function AdminDashboard() {
           .lean(),
         User.countDocuments({}),
         Case.countDocuments({ litigationMember: { $exists: false }, status: "Open", isPrivate: { $ne: true } }),
+        // "Awaiting you" — the same filters the queue pages use, read-only.
+        Expense.countDocuments({ status: "hr_verified" }),                                  // /director/expense-approvals
+        Grievance.countDocuments({ status: { $in: ["open", "in_review"] } }),              // /director/grievances (director sees all)
+        User.countDocuments({ role: "pending" }),                                           // /director/users — sign-ups awaiting a role
+        Case.countDocuments({ nextHearingDate: { $gte: now, $lte: weekOut }, $or: [{ isPrivate: { $ne: true } }, { createdBy: session.id }] }), // /api/cases/hearings
+        HeadLawyer.find({}).select("district").lean(),
       ])
-    : [[], [], 0, 0] as const;
+    : [[], [], 0, 0, 0, 0, 0, 0, []] as const;
+
+  // Invoices awaiting the director — same two-step literal as /director/invoices.
+  let invoiceApprovals = 0;
+  if (dbOk) {
+    const covered = heads.map((h) => h.district);
+    const fallback = await User.find({
+      role: "litigation",
+      $or: [
+        { "litigationProfile.location.district": { $nin: covered } },
+        { "litigationProfile.location.district": { $in: [null, ""] } },
+        { "litigationProfile.location.district": { $exists: false } },
+      ],
+    }).select("_id").lean();
+    invoiceApprovals = fallback.length
+      ? await EodReport.countDocuments({ invoiceStatus: "hr_verified", submittedBy: { $in: fallback.map((u) => u._id) } })
+      : 0;
+  }
 
   const openCases = allCases.filter((c) => c.status === "Open").length;
 
-  const kpis = [
-    {
-      label: "Total Users",
-      value: totalUsers,
-      icon: "👥",
-      bg: "var(--info-bg)",
-      accent: "var(--info)",
-    },
-    {
-      label: "Total Cases",
-      value: allCases.length,
-      icon: "📋",
-      bg: "var(--accent-subtle)",
-      accent: "var(--accent)",
-    },
-    {
-      label: "Open Cases",
-      value: openCases,
-      icon: "🟢",
-      bg: "var(--success-bg)",
-      accent: "var(--success)",
-    },
-    {
-      label: "Unassigned",
-      value: unassignedCount,
-      icon: unassignedCount > 0 ? "⚠️" : "✅",
-      bg: unassignedCount > 0 ? "var(--warning-bg)" : "var(--success-bg)",
-      accent: unassignedCount > 0 ? "var(--warning)" : "var(--success)",
-    },
-  ];
-
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       {!dbOk && <NoDBBanner />}
+
+      <PageHeader icon={<Briefcase size={24} />} title={t("Director Dashboard")} subtitle={t("Platform overview and management")}>
+        <Button variant="outline" href="/director/calendar" leftIcon={<Calendar size={16} />}>{t("Team Calendar")}</Button>
+        <Button href="/director/assign" leftIcon={<RefreshCw size={16} />}>{t("Assign Lawyers")}</Button>
+      </PageHeader>
+
       <ActivityAssignmentBanner currentUserId={session.id} />
-      <TodoWidget userId={session.id} />
 
-      {/* Quick line to a social worker — SW is the single contact point. */}
-      <QueriesBox currentUserId={session.id} currentUserRole={session.role} compact />
+      <section aria-labelledby="awaiting-you">
+        <h2 id="awaiting-you" className="text-xs font-semibold uppercase tracking-wider text-(--muted-2) mb-2">{t("Awaiting you")}</h2>
+        <StatGrid cols={6}>
+          <StatCard label={t("Expense approvals")} value={expenseApprovals} icon={<IndianRupee size={18} />} tone="warning" highlight={expenseApprovals > 0} href="/director/expense-approvals" />
+          <StatCard label={t("Invoice approvals")} value={invoiceApprovals} icon={<Receipt size={18} />} tone="warning" highlight={invoiceApprovals > 0} href="/director/invoices" />
+          <StatCard label={t("Grievances")} value={openGrievances} icon={<Inbox size={18} />} tone="error" highlight={openGrievances > 0} href="/director/grievances" />
+          <StatCard label={t("Unassigned cases")} value={unassignedCount} icon={<Scale size={18} />} tone="warning" highlight={unassignedCount > 0} href="/director/assign" />
+          <StatCard label={t("New sign-ups")} value={newSignups} icon={<UserPlus size={18} />} tone="info" highlight={newSignups > 0} href="/director/users" />
+          <StatCard label={t("Hearings this week")} value={hearingsThisWeek} icon={<Calendar size={18} />} tone="info" href="/director/hearings" />
+        </StatGrid>
+      </section>
 
-      {/* Fund health across all projects — budget / spent / owed / remaining. */}
-      <FundsOverview href="/director/projects" />
-
-      {/* Page header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-(--text)">{t("Admin Dashboard")}</h1>
-          <p className="text-sm text-(--muted) mt-0.5">{t("Platform overview and management")}</p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Link href="/director/calendar"
-            className="hidden sm:inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold hover:bg-(--bg-secondary) transition border"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}>
-            📅 {t("Team Calendar")}
-          </Link>
-          <Link href="/director/assign"
-            className="hidden sm:inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-(--accent-contrast) hover:brightness-110 transition"
-            style={{ background: "var(--accent)" }}>
-            Reassign Cases
-          </Link>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpis.map((kpi) => (
-          <div key={kpi.label}
-            className="rounded-2xl border border-(--border) p-5 flex flex-col gap-3"
-            style={{ background: "var(--surface)", boxShadow: "var(--shadow-sm)" }}>
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-(--muted)">{kpi.label}</p>
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center text-base"
-                style={{ background: kpi.bg }}>
-                {kpi.icon}
-              </span>
-            </div>
-            <p className="text-3xl font-bold" style={{ color: kpi.accent }}>{kpi.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-2">
-        {/* Recent Cases */}
-        <section className="rounded-2xl border border-(--border) overflow-hidden"
-          style={{ background: "var(--surface)", boxShadow: "var(--shadow-sm)" }}>
-          <div className="px-5 py-4 border-b border-(--border) flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-(--text)">Recent Cases</h2>
-            <Link href="/director/cases" className="text-xs font-medium text-(--accent) hover:underline">
-              View all →
-            </Link>
-          </div>
-
-          {allCases.length === 0 ? (
-            <div className="px-5 py-10 text-center">
-              <p className="text-2xl mb-2">📭</p>
-              <p className="text-sm text-(--muted)">{dbOk ? "No cases yet." : "Connect database to see cases."}</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-(--border)">
-              {allCases.slice(0, 8).map((c) => {
+      <DashboardGrid
+        main={
+          <>
+            <QueueCard title="Recent Cases" count={allCases.length} href="/director/cases"
+              empty={{ title: dbOk ? "No cases yet." : "Connect database to see cases.", icon: <Scale size={18} /> }}>
+              {allCases.slice(0, 5).map((c) => {
                 const lm = c.litigationMember as unknown as { name: string } | null;
                 const community = c.community as unknown as { name: string } | null;
-                const sc = STATUS_STYLES[c.status] ?? { bg: "var(--bg)", text: "var(--muted)" };
                 return (
-                  <div key={String(c._id)} className="px-5 py-3 flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-(--text) truncate">{c.caseTitle}</p>
-                      <p className="text-xs text-(--muted) mt-0.5 truncate">
-                        {community?.name ?? "—"} · {lm ? lm.name : <span style={{ color: "var(--warning-text)" }}>Unassigned</span>}
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full shrink-0"
-                      style={{ background: sc.bg, color: sc.text }}>
-                      {c.status}
-                    </span>
-                  </div>
+                  <QueueRow key={String(c._id)} title={c.caseTitle}
+                    meta={<>{community?.name ?? "—"} · {lm ? lm.name : <span style={{ color: "var(--warning-text)" }}>{t("Unassigned")}</span>}</>}
+                    trailing={<StatusBadge domain="case" value={c.status} />} />
                 );
               })}
-            </div>
-          )}
-        </section>
+            </QueueCard>
 
-        {/* Litigation Workload */}
-        <section className="rounded-2xl border border-(--border) overflow-hidden"
-          style={{ background: "var(--surface)", boxShadow: "var(--shadow-sm)" }}>
-          <div className="px-5 py-4 border-b border-(--border) flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-(--text)">Litigation Workload</h2>
-            <Link href="/director/assign" className="text-xs font-medium text-(--accent) hover:underline">
-              Reassign →
-            </Link>
-          </div>
-
-          {litigationMembers.length === 0 ? (
-            <div className="px-5 py-10 text-center">
-              <p className="text-2xl mb-2">👨‍⚖️</p>
-              <p className="text-sm text-(--muted)">{dbOk ? "No litigation members found." : "Connect database to see workload."}</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-(--border)">
+            <QueueCard title="Litigation Workload" count={litigationMembers.length} href="/director/assign" hrefLabel="Reassign"
+              empty={{ title: dbOk ? "No litigation members found." : "Connect database to see workload.", icon: <Users size={18} /> }}>
               {litigationMembers.map((lm) => {
                 const count = lm.litigationProfile?.activeCaseCount ?? 0;
                 const pct = Math.min(100, (count / 15) * 100);
+                const heavy = count > 10;
                 return (
-                  <div key={String(lm._id)} className="px-5 py-3.5">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div>
-                        <p className="text-sm font-medium text-(--text)">{lm.name}</p>
+                  <div key={String(lm._id)} className="px-4 sm:px-5 py-3">
+                    <div className="flex items-center justify-between gap-3 mb-1.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-(--text) truncate">{lm.name}</p>
                         <p className="text-xs text-(--muted)">{lm.litigationProfile?.location?.district ?? "—"}</p>
                       </div>
-                      <span className="text-sm font-bold" style={{ color: count > 10 ? "var(--error)" : "var(--success)" }}>
-                        {count} cases
+                      <span className="text-sm font-bold tabular-nums shrink-0" style={{ color: heavy ? "var(--error-text)" : "var(--success-text)" }}>
+                        {count} {t("cases")}
                       </span>
                     </div>
-                    <div className="w-full rounded-full overflow-hidden" style={{ height: "4px", background: "var(--border)" }}>
-                      <div className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${pct}%`,
-                          background: count > 10 ? "var(--error)" : "var(--success)",
-                        }} />
+                    <div className="w-full rounded-full overflow-hidden h-1" style={{ background: "var(--border)" }}
+                      role="progressbar" aria-valuenow={count} aria-valuemin={0} aria-valuemax={15} aria-label={`${lm.name}: ${count}`}>
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, background: heavy ? "var(--error)" : "var(--success)" }} />
                     </div>
                   </div>
                 );
               })}
-            </div>
-          )}
-        </section>
-      </div>
+            </QueueCard>
 
-      {/* Quick actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {[
-          { href: "/director/users",  label: "Manage Users",  icon: "👥" },
-          { href: "/director/assign", label: "Reassign Cases", icon: "🔄" },
-          { href: "/director/cases",  label: "All Cases",     icon: "📋" },
-        ].map((link) => (
-          <Link key={link.href} href={link.href}
-            className="flex items-center gap-3 p-4 rounded-xl border border-(--border) hover:border-(--accent) transition-colors"
-            style={{ background: "var(--surface)" }}>
-            <span className="text-xl">{link.icon}</span>
-            <span className="text-sm font-medium text-(--text)">{link.label}</span>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="w-3.5 h-3.5 text-(--muted) ml-auto">
-              <path d="M3 8h10M9 4l4 4-4 4"/>
-            </svg>
-          </Link>
-        ))}
-      </div>
+            <section aria-labelledby="platform">
+              <h2 id="platform" className="text-xs font-semibold uppercase tracking-wider text-(--muted-2) mb-2">{t("Platform")}</h2>
+              <StatGrid cols={3}>
+                <StatCard label={t("Total Users")} value={totalUsers} icon={<Users size={18} />} tone="info" href="/director/users" />
+                <StatCard label={t("Total Cases")} value={allCases.length} icon={<Scale size={18} />} tone="accent" href="/director/cases" />
+                <StatCard label={t("Open Cases")} value={openCases} icon={<CircleAlert size={18} />} tone="success" href="/director/cases" />
+              </StatGrid>
+            </section>
+          </>
+        }
+        rail={
+          <>
+            <TodoWidget userId={session.id} compact />
+            <QueriesBox currentUserId={session.id} currentUserRole={session.role} compact />
+            <FundsOverview href="/director/projects" compact />
+          </>
+        }
+      />
+
+      <QuickActions items={[
+        { href: "/director/users",             label: "Manage Users",      icon: <Users size={18} /> },
+        { href: "/director/assign",            label: "Assign Lawyers",    icon: <RefreshCw size={18} /> },
+        { href: "/director/cases",             label: "All Cases",         icon: <Scale size={18} /> },
+        { href: "/director/expense-approvals", label: "Expense Approvals", icon: <IndianRupee size={18} /> },
+        { href: "/director/grievances",        label: "Grievance Inbox",   icon: <Inbox size={18} /> },
+        { href: "/reports",                    label: "Reports",           icon: <FileText size={18} /> },
+      ]} />
     </div>
   );
 }

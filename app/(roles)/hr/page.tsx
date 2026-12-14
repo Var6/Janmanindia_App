@@ -1,172 +1,138 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import StatCard from "@/components/ui/StatCard";
+import { Bell, Clock, FileWarning, Inbox, IndianRupee, Receipt, UserCheck, UserPlus, Users } from "lucide-react";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import EodReport from "@/models/EodReport";
 import User from "@/models/User";
+import Expense from "@/models/Expense";
+import Grievance from "@/models/Grievance";
 import NoDBBanner from "@/components/shared/NoDBBanner";
 import TodoWidget from "@/components/activities/TodoWidget";
 import QueriesBox from "@/components/shared/QueriesBox";
 import ActivityAssignmentBanner from "@/components/shared/ActivityAssignmentBanner";
 import FundsOverview from "@/components/finance/FundsOverview";
+import PageHeader from "@/components/ui/PageHeader";
+import StatCard from "@/components/ui/StatCard";
+import Button from "@/components/ui/Button";
+import Badge from "@/components/ui/Badge";
+import StatGrid from "@/components/dashboard/StatGrid";
+import DashboardGrid from "@/components/dashboard/DashboardGrid";
+import QueueCard, { QueueRow } from "@/components/dashboard/QueueCard";
+import QuickActions from "@/components/dashboard/QuickActions";
 import { getServerT } from "@/lib/i18n-server";
+import { fmtDate, inr } from "@/lib/format";
 
 export default async function HrDashboard() {
   const session = await getSessionFromCookies();
   if (!session || (session.role !== "hr" && session.role !== "superadmin")) redirect("/login");
-
   const t = await getServerT();
 
   const dbOk = await tryConnectDB();
-
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const [pendingInvoices, socialWorkers] = dbOk
+  const [pendingInvoices, socialWorkers, expensesToVerify, openGrievances] = dbOk
     ? await Promise.all([
         EodReport.find({ invoiceStatus: "pending" }).sort({ createdAt: -1 }).limit(10)
           .populate("submittedBy", "name email").lean(),
         User.find({ role: "socialworker", isActive: true })
-          .select("name email socialWorkerProfile lastLoginAt").lean(),
+          .select("name email socialWorkerProfile lastLoginAt onboardingDocs").lean(),
+        Expense.countDocuments({ status: "submitted" }),                                              // /hr/expense-verification
+        Grievance.countDocuments({ status: { $in: ["open", "in_review"] }, againstHr: { $ne: true } }), // /api/grievances (HR view)
       ])
-    : [[], []] as const;
+    : [[], [], 0, 0] as const;
+
   // Derive SLA breaches from the same dataset — saves a separate Atlas round-trip.
   const slaBreached = socialWorkers.filter((sw) => (sw.socialWorkerProfile?.slaBreaches ?? 0) > 0);
+  // Onboarding files still missing (PAN, Aadhaar or bank account) — the HR follow-up list.
+  const incompleteDocs = socialWorkers.filter((sw) => {
+    const d = sw.onboardingDocs;
+    return !d?.panUrl || !d?.aadharUrl || !d?.bankAccount?.accountNumber;
+  });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {!dbOk && <NoDBBanner />}
+
+      <PageHeader icon={<Users size={24} />} title={t("HR Dashboard")} subtitle={t("Manage social workers, invoices and attendance")}>
+        <Button variant="outline" href="/hr/attendance" leftIcon={<Clock size={16} />}>{t("Attendance")}</Button>
+        <Button href="/hr/onboarding" leftIcon={<UserPlus size={16} />}>{t("Onboard Social Worker")}</Button>
+      </PageHeader>
+
       <ActivityAssignmentBanner currentUserId={session.id} />
-      <TodoWidget userId={session.id} />
 
-      {/* Quick line to a social worker — SW is the single contact point. */}
-      <QueriesBox currentUserId={session.id} currentUserRole={session.role} compact />
+      <section aria-labelledby="awaiting-you">
+        <h2 id="awaiting-you" className="text-xs font-semibold uppercase tracking-wider text-(--muted-2) mb-2">{t("Awaiting you")}</h2>
+        <StatGrid cols={6}>
+          <StatCard label={t("Pending invoices")} value={pendingInvoices.length} icon={<Receipt size={18} />} tone="warning" highlight={pendingInvoices.length > 0} href="/hr/invoices" />
+          <StatCard label={t("Expenses to verify")} value={expensesToVerify} icon={<IndianRupee size={18} />} tone="warning" highlight={expensesToVerify > 0} href="/hr/expense-verification" />
+          <StatCard label={t("Grievances")} value={openGrievances} icon={<Inbox size={18} />} tone="error" highlight={openGrievances > 0} href="/hr/grievances" />
+          <StatCard label={t("Incomplete docs")} value={incompleteDocs.length} icon={<FileWarning size={18} />} tone="info" highlight={incompleteDocs.length > 0} href="/hr/onboarding" />
+          <StatCard label={t("SLA breaches")} value={slaBreached.length} icon={<Clock size={18} />} tone={slaBreached.length > 0 ? "error" : "success"} highlight={slaBreached.length > 0} />
+          <StatCard label={t("Active social workers")} value={socialWorkers.length} icon={<UserCheck size={18} />} tone="success" href="/hr/attendance" />
+        </StatGrid>
+      </section>
 
-      <div>
-        <h1 className="text-2xl font-bold text-(--text)">{t("HR Dashboard")}</h1>
-        <p className="text-sm text-(--muted) mt-1">{t("Manage social workers, invoices and attendance")}</p>
-      </div>
+      <DashboardGrid
+        main={
+          <>
+            <QueueCard title="Pending Invoices" count={pendingInvoices.length} tone="warning" href="/hr/invoices"
+              empty={{ title: dbOk ? "No pending invoices." : "Connect database to see invoices.", icon: <Receipt size={18} /> }}>
+              {pendingInvoices.slice(0, 5).map((report) => {
+                const sw = report.submittedBy as unknown as { name: string; email: string } | null;
+                const total = report.expenses.reduce((s, e) => s + e.amount, 0);
+                return (
+                  <QueueRow key={String(report._id)} title={sw?.name ?? "—"}
+                    meta={`${fmtDate(report.date, { day: "numeric", month: "short", year: "numeric" })} · ${report.hoursWorked}h · ${inr(total)}`}
+                    trailing={
+                      <div className="flex gap-1.5">
+                        <form action={`/api/hr/invoice/${report._id}/approve`} method="POST"><Button type="submit" size="sm" variant="secondary">{t("Approve")}</Button></form>
+                        <form action={`/api/hr/invoice/${report._id}/reject`} method="POST"><Button type="submit" size="sm" variant="dangerSoft">{t("Reject")}</Button></form>
+                      </div>
+                    } />
+                );
+              })}
+            </QueueCard>
 
-      {/* Fund health — HR verifies expenses, so the project-fund picture is
-          relevant to what they approve. */}
-      <FundsOverview />
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-        {[
-          { label: "Pending Invoices",      value: pendingInvoices.length, icon: "🧾", accent: "var(--warning)", bg: "var(--warning-bg)", highlight: pendingInvoices.length > 0 },
-          { label: "Active Social Workers", value: socialWorkers.length,   icon: "🧑‍⚕️", accent: "var(--success)", bg: "var(--success-bg)" },
-          { label: "SLA Breaches",          value: slaBreached.length,     icon: "⚠️", accent: "var(--error)",   bg: "var(--error-bg)",   highlight: slaBreached.length > 0 },
-        ].map((kpi) => (
-          <StatCard key={kpi.label} label={t(kpi.label)} value={kpi.value} icon={kpi.icon}
-            accent={kpi.accent} bg={kpi.bg} highlight={kpi.highlight} />
-        ))}
-      </div>
-
-      {/* Pending Invoice Queue */}
-      <section className="glass rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-(--border) flex items-center justify-between">
-          <h2 className="font-semibold text-(--text)">
-            {t("Pending Invoices")}
-            {pendingInvoices.length > 0 && (
-              <span className="ml-2 text-xs bg-red-500 text-white rounded-full px-2 py-0.5">{pendingInvoices.length}</span>
+            {slaBreached.length > 0 && (
+              <QueueCard title="SLA Breach Monitor" count={slaBreached.length} tone="error" empty={{ title: "No SLA breaches." }}>
+                {slaBreached.map((sw) => (
+                  <QueueRow key={String(sw._id)} title={sw.name} meta={sw.email}
+                    trailing={<Badge tone="error">{sw.socialWorkerProfile?.slaBreaches ?? 0} {t("breaches")}</Badge>} />
+                ))}
+              </QueueCard>
             )}
-          </h2>
-          <Link href="/hr/invoices" className="text-xs text-(--accent) hover:underline">{t("View all")}</Link>
-        </div>
-        {pendingInvoices.length === 0 ? (
-          <p className="px-6 py-6 text-sm text-(--muted) text-center">{dbOk ? t("No pending invoices.") : t("Connect database to see invoices.")}</p>
-        ) : (
-          <div className="divide-y divide-(--border)">
-            {pendingInvoices.map((report) => {
-              const sw = report.submittedBy as unknown as { name: string; email: string };
-              const total = report.expenses.reduce((s, e) => s + e.amount, 0);
-              return (
-                <div key={String(report._id)} className="px-6 py-4 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-medium text-(--text)">{sw?.name}</p>
-                    <p className="text-xs text-(--muted) mt-0.5">
-                      {new Date(report.date).toLocaleDateString("en-IN")} · {report.hoursWorked}h · ₹{total.toLocaleString("en-IN")}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <form action={`/api/hr/invoice/${report._id}/approve`} method="POST">
-                      <button type="submit" className="text-xs px-3 py-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 transition-colors">{t("Approve")}</button>
-                    </form>
-                    <form action={`/api/hr/invoice/${report._id}/reject`} method="POST">
-                      <button type="submit" className="text-xs px-3 py-1.5 rounded-lg bg-red-500 text-white hover:bg-red-600 transition-colors">{t("Reject")}</button>
-                    </form>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
 
-      {/* SLA Monitor */}
-      {slaBreached.length > 0 && (
-        <section className="bg-(--surface) rounded-2xl border border-red-200 overflow-hidden">
-          <div className="px-6 py-4 border-b border-red-200 bg-red-50">
-            <h2 className="font-semibold text-red-700">{t("SLA Breach Monitor")}</h2>
-          </div>
-          <div className="divide-y divide-(--border)">
-            {slaBreached.map((sw) => (
-              <div key={String(sw._id)} className="px-6 py-4 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-(--text)">{sw.name}</p>
-                  <p className="text-xs text-(--muted)">{sw.email}</p>
-                </div>
-                <span className="text-sm font-bold text-red-500">{sw.socialWorkerProfile?.slaBreaches ?? 0} {t("breaches")}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+            <QueueCard title="Social Workers" count={socialWorkers.length} href="/hr/attendance" hrefLabel="Attendance"
+              empty={{ title: dbOk ? "No social workers found." : "Connect database to see workers.", icon: <Users size={18} /> }}>
+              {socialWorkers.slice(0, 5).map((sw) => {
+                const lastLogin = sw.lastLoginAt ? new Date(sw.lastLoginAt) : null;
+                const isActiveToday = !!lastLogin && lastLogin >= today;
+                return (
+                  <QueueRow key={String(sw._id)} title={sw.name} meta={sw.email}
+                    trailing={<Badge tone={isActiveToday ? "success" : "error"} dot>{isActiveToday ? t("Active today") : t("Absent")}</Badge>} />
+                );
+              })}
+            </QueueCard>
+          </>
+        }
+        rail={
+          <>
+            <TodoWidget userId={session.id} compact />
+            <QueriesBox currentUserId={session.id} currentUserRole={session.role} compact />
+            <FundsOverview compact />
+          </>
+        }
+      />
 
-      {/* Attendance Overview */}
-      <section className="glass rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-(--border) flex items-center justify-between">
-          <h2 className="font-semibold text-(--text)">{t("Social Workers")}</h2>
-          <Link href="/hr/attendance" className="text-xs text-(--accent) hover:underline">{t("Attendance")}</Link>
-        </div>
-        {socialWorkers.length === 0 ? (
-          <p className="px-6 py-6 text-sm text-(--muted) text-center">{dbOk ? t("No social workers found.") : t("Connect database to see workers.")}</p>
-        ) : (
-          <div className="divide-y divide-(--border)">
-            {socialWorkers.map((sw) => {
-              const lastLogin = sw.lastLoginAt ? new Date(sw.lastLoginAt) : null;
-              const isActiveToday = lastLogin && lastLogin >= today;
-              return (
-                <div key={String(sw._id)} className="px-6 py-3 flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-(--text)">{sw.name}</p>
-                    <p className="text-xs text-(--muted)">{sw.email}</p>
-                  </div>
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${isActiveToday ? "bg-green-100 text-green-700" : "bg-red-100 text-red-600"}`}>
-                    {isActiveToday ? t("Active today") : t("Absent")}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Quick Actions */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-        {[
-          { href: "/hr/onboarding", label: "Onboard Social Worker" },
-          { href: "/hr/invoices",   label: "Review Invoices" },
-          { href: "/hr/attendance", label: "Mark Attendance" },
-        ].map((link) => (
-          <Link key={link.href} href={link.href}
-            className="p-4 rounded-xl bg-(--surface) border border-(--border) hover:border-(--accent) transition-colors text-sm font-medium text-center text-(--text)">
-            {t(link.label)}
-          </Link>
-        ))}
-      </div>
+      <QuickActions items={[
+        { href: "/hr/onboarding",           label: "Onboard Social Worker", icon: <UserPlus size={18} /> },
+        { href: "/hr/invoices",             label: "Review Invoices",       icon: <Receipt size={18} /> },
+        { href: "/hr/attendance",           label: "Mark Attendance",       icon: <Clock size={18} /> },
+        { href: "/hr/expense-verification", label: "Expense Verification",  icon: <IndianRupee size={18} /> },
+        { href: "/hr/grievances",           label: "Grievance Inbox",       icon: <Inbox size={18} /> },
+        { href: "/hr/helplines",            label: "Helplines",             icon: <Bell size={18} /> },
+      ]} />
     </div>
   );
 }
