@@ -71,15 +71,15 @@ export default async function RtpsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-(text)">{t("Government Schemes & Rights")}</h1>
-        <p className="text-sm text-(muted) mt-1">
+        <h1 className="text-2xl font-bold text-(--text)">{t("Government Schemes & Rights")}</h1>
+        <p className="text-sm text-(--muted) mt-1">
           {t("Know your entitlements. Click any scheme to apply on the official government portal.")}
         </p>
       </div>
 
-      <div className="p-4 rounded-xl bg-(accent)/10 border border-(accent)/30">
-        <p className="text-sm text-(text) font-medium">{t("Need help applying?")}</p>
-        <p className="text-xs text-(muted) mt-0.5">
+      <div className="p-4 rounded-xl bg-(--accent)/10 border border-(--accent)/30">
+        <p className="text-sm text-(--text) font-medium">{t("Need help applying?")}</p>
+        <p className="text-xs text-(--muted) mt-0.5">
           {t("Your social worker can assist you with the application process. Request an appointment from the Appointments section.")}
         </p>
       </div>
@@ -94,15 +94,15 @@ export default async function RtpsPage() {
                   <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full mb-2 ${c.badge}`}>
                     {t(scheme.category)}
                   </span>
-                  <h2 className="font-bold text-(text)">{t(scheme.title)}</h2>
-                  <p className="text-xs text-(muted) mt-1 leading-relaxed">{t(scheme.description)}</p>
+                  <h2 className="font-bold text-(--text)">{t(scheme.title)}</h2>
+                  <p className="text-xs text-(--muted) mt-1 leading-relaxed">{t(scheme.description)}</p>
                 </div>
               </div>
               <div>
-                <p className="text-xs font-semibold text-(text) mb-1.5">{t("How to apply:")}</p>
+                <p className="text-xs font-semibold text-(--text) mb-1.5">{t("How to apply:")}</p>
                 <ol className="space-y-1">
                   {scheme.steps.map((step, i) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-(muted)">
+                    <li key={i} className="flex items-start gap-2 text-xs text-(--muted)">
                       <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${c.dot}`} />
                       {t(step)}
                     </li>
@@ -113,7 +113,7 @@ export default async function RtpsPage() {
                 href={scheme.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-auto text-xs font-semibold underline text-(text) hover:opacity-70 transition-opacity"
+                className="mt-auto text-xs font-semibold underline text-(--text) hover:opacity-70 transition-opacity"
               >
                 {t("Apply at")} {new URL(scheme.link).hostname} →
               </a>
@@ -122,10 +122,10 @@ export default async function RtpsPage() {
         })}
       </div>
 
-      <div className="p-5 rounded-2xl bg-(surface) border border-(border) text-center">
-        <p className="text-sm text-(muted)">
+      <div className="p-5 rounded-2xl bg-(--surface) border border-(--border) text-center">
+        <p className="text-sm text-(--muted)">
           {t("Don't see the scheme you need?")}{" "}
-          <a href="https://services.india.gov.in" target="_blank" rel="noopener noreferrer" className="text-(accent) hover:underline font-medium">
+          <a href="https://services.india.gov.in" target="_blank" rel="noopener noreferrer" className="text-(--accent) hover:underline font-medium">
             {t("Browse all schemes on India.gov.in")}
           </a>
         </p>

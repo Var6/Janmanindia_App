@@ -48,49 +48,49 @@ export default async function FinanceSalariesPage() {
       {!dbOk && <NoDBBanner />}
 
       <div>
-        <h1 className="text-2xl font-bold text-(text)">{t("Salaries")}</h1>
-        <p className="text-sm text-(muted) mt-1">
+        <h1 className="text-2xl font-bold text-(--text)">{t("Salaries")}</h1>
+        <p className="text-sm text-(--muted) mt-1">
           {t("Monthly salary overview based on approved daily reports for")} {monthStart.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}.
         </p>
       </div>
 
       {staff.length === 0 ? (
-        <div className="py-16 text-center bg-(surface) rounded-2xl border border-(border)">
-          <p className="text-sm text-(muted)">{dbOk ? t("No active staff.") : t("Connect database.")}</p>
+        <div className="py-16 text-center bg-(--surface) rounded-2xl border border-(--border)">
+          <p className="text-sm text-(--muted)">{dbOk ? t("No active staff.") : t("Connect database.")}</p>
         </div>
       ) : (
         <>
-          <div className="bg-(surface) rounded-2xl border border-(border) overflow-hidden">
-            <div className="grid grid-cols-[1fr_auto_auto_auto_auto] px-5 py-3 border-b border-(border) text-xs font-semibold text-(muted) uppercase tracking-wide">
+          <div className="bg-(--surface) rounded-2xl border border-(--border) overflow-hidden">
+            <div className="grid grid-cols-[1fr_auto_auto_auto_auto] px-5 py-3 border-b border-(--border) text-xs font-semibold text-(--muted) uppercase tracking-wide">
               <span>{t("Staff Member")}</span>
               <span className="px-4 text-right">{t("Hours")}</span>
               <span className="px-4 text-right">{t("Rate/hr")}</span>
               <span className="px-4 text-right">{t("Expenses")}</span>
               <span className="px-4 text-right">{t("Total")}</span>
             </div>
-            <div className="divide-y divide-(border)">
+            <div className="divide-y divide-(--border)">
               {staff.map((s) => {
                 const data = salaryMap[String(s._id)] ?? { hours: 0, expenses: 0 };
                 const rate = HOURLY_RATE[s.role] ?? 150;
                 const salary = data.hours * rate;
                 const total = salary + data.expenses;
                 return (
-                  <div key={String(s._id)} className="grid grid-cols-[1fr_auto_auto_auto_auto] items-center px-5 py-3 hover:bg-(bg) transition-colors">
+                  <div key={String(s._id)} className="grid grid-cols-[1fr_auto_auto_auto_auto] items-center px-5 py-3 hover:bg-(--bg) transition-colors">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-(text) truncate">{s.name}</p>
-                      <p className="text-xs text-(muted) capitalize">{s.role}</p>
+                      <p className="text-sm font-medium text-(--text) truncate">{s.name}</p>
+                      <p className="text-xs text-(--muted) capitalize">{s.role}</p>
                     </div>
-                    <p className="px-4 text-sm text-right text-(text)">{data.hours}h</p>
-                    <p className="px-4 text-sm text-right text-(muted)">₹{rate}</p>
-                    <p className="px-4 text-sm text-right text-(muted)">₹{data.expenses.toLocaleString("en-IN")}</p>
-                    <p className="px-4 text-sm text-right font-semibold text-(text)">₹{total.toLocaleString("en-IN")}</p>
+                    <p className="px-4 text-sm text-right text-(--text)">{data.hours}h</p>
+                    <p className="px-4 text-sm text-right text-(--muted)">₹{rate}</p>
+                    <p className="px-4 text-sm text-right text-(--muted)">₹{data.expenses.toLocaleString("en-IN")}</p>
+                    <p className="px-4 text-sm text-right font-semibold text-(--text)">₹{total.toLocaleString("en-IN")}</p>
                   </div>
                 );
               })}
             </div>
-            <div className="px-5 py-3 border-t border-(border) flex justify-between items-center bg-(bg)">
-              <p className="text-sm font-semibold text-(text)">{t("Total Payroll")}</p>
-              <p className="text-sm font-bold text-(text)">
+            <div className="px-5 py-3 border-t border-(--border) flex justify-between items-center bg-(--bg)">
+              <p className="text-sm font-semibold text-(--text)">{t("Total Payroll")}</p>
+              <p className="text-sm font-bold text-(--text)">
                 ₹{staff.reduce((sum, s) => {
                   const data = salaryMap[String(s._id)] ?? { hours: 0, expenses: 0 };
                   const rate = HOURLY_RATE[s.role] ?? 150;
@@ -100,8 +100,8 @@ export default async function FinanceSalariesPage() {
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-(accent)/5 border border-(accent)/20">
-            <p className="text-xs text-(muted)">
+          <div className="p-4 rounded-xl bg-(--accent)/5 border border-(--accent)/20">
+            <p className="text-xs text-(--muted)">
               {t("Salary is calculated as")} <strong>{t("Approved Hours × Hourly Rate + Approved Expenses")}</strong>. {t("Only HR-approved daily reports are counted. Contact Admin to adjust rates or disburse payments.")}
             </p>
           </div>

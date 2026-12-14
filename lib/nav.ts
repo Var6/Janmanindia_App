@@ -34,7 +34,6 @@ const ROLE_ITEMS: Record<string, NavItem[]> = {
     { href: "/community/rtps",           label: "RTPS",                 icon: "file-text" },
     { href: "/schemes",                  label: "Schemes",              icon: "scroll"    },
     { href: "/livelihood",               label: "Livelihood",           icon: "currency"  },
-    { href: "/activities",               label: "Campaigns",            icon: "target"    },
   ],
   socialworker: [
     { href: "/socialworker",                 label: "Dashboard",      icon: "home"        },
@@ -173,13 +172,6 @@ export function navItemsFor(role: string): NavItem[] {
   ];
 }
 
-export const ROLE_LABELS: Record<string, string> = {
-  community:     "Victim / Client",
-  socialworker:  "Social Worker",
-  litigation:    "Litigation Team",
-  hr:            "HR Department",
-  finance:       "Finance",
-  administrator: "Administrator",
-  director:      "Director",
-  superadmin:    "Super Admin",
-};
+// Role labels live in lib/roles.ts (single source); re-exported here so
+// existing `import { ROLE_LABELS } from "@/lib/nav"` call sites keep working.
+export { ROLE_LABELS } from "@/lib/roles";

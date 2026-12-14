@@ -113,7 +113,7 @@ export default async function LitigationDashboard() {
         <section className="glass rounded-2xl overflow-hidden">
           <div className="px-6 py-4 border-b border-(--border) flex items-center justify-between">
             <h2 className="font-semibold text-(--text)">Appointments Awaiting Confirmation</h2>
-            <Link href="/litigation/appointments" className="text-xs text-(--accent) hover:underline">View all</Link>
+            <Link href="/appointments" className="text-xs text-(--accent) hover:underline">View all</Link>
           </div>
           {pendingAppointments.length === 0 ? (
             <p className="px-6 py-6 text-sm text-(--muted) text-center">

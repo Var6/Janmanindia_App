@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SkeletonCard } from "@/components/ui/Skeleton";
 import Link from "next/link";
 import { useT } from "@/components/i18n/LanguageProvider";
 
@@ -27,7 +28,7 @@ export default function FundsOverview({ href }: { href?: string }) {
   );
   const inr = (n: number) => `₹${(n ?? 0).toLocaleString("en-IN")}`;
 
-  if (loading) return null;
+  if (loading) return <SkeletonCard lines={3} />;
   if (projects.length === 0) return null;
 
   return (

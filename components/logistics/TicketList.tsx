@@ -48,6 +48,13 @@ export default function TicketList({ mode }: Props) {
   const [items, setItems] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<typeof STATUS_TABS[number]>("all");
+  // Honour ?status= deep-links (the dashboard KPI cards link here with a status).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("status");
+    if (wanted && (STATUS_TABS as readonly string[]).includes(wanted)) {
+      setFilter(wanted as typeof STATUS_TABS[number]);
+    }
+  }, []);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [responding, setResponding] = useState<string | null>(null);
 
