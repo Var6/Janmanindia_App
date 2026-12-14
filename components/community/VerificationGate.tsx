@@ -3,6 +3,10 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/i18n/LanguageProvider";
+import Card from "@/components/ui/Card";
+import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
+import Field, { Select } from "@/components/ui/Field";
 
 const ID_TYPES = [
   { value: "Aadhar",         label: "Aadhaar",         hi: "आधार" },
@@ -30,11 +34,10 @@ export default function VerificationGate({ status, rejectionReason, govtIdType }
 function PendingScreen() {
   const t = useT();
   return (
-    <div className="min-h-[60vh] flex items-center justify-center px-4">
-      <div className="max-w-lg w-full rounded-2xl border p-8 text-center"
-        style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
+    <div className="min-h-[60dvh] flex items-center justify-center px-4">
+      <Card padding="lg" className="max-w-lg w-full text-center">
         <div className="mx-auto mb-4 w-14 h-14 rounded-full flex items-center justify-center text-2xl"
-          style={{ background: "color-mix(in srgb, var(--warning) 15%, transparent)", color: "var(--warning-text)" }}>
+          style={{ background: "var(--warning-bg)", color: "var(--warning-text)" }}>
           ⏳
         </div>
         <h1 className="text-xl font-bold text-(--text)">{t("Awaiting verification")}</h1>
@@ -48,7 +51,7 @@ function PendingScreen() {
         <p className="text-xs text-(--muted) mt-6 italic">
           {t("Until then, the rest of the app is locked. Need urgent help? Call your nearest Janman office.")}
         </p>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -106,9 +109,8 @@ function RejectedScreen({ reason, initialType }: { reason?: string; initialType?
   }
 
   return (
-    <div className="min-h-[60vh] flex items-center justify-center px-4">
-      <div className="max-w-lg w-full rounded-2xl border p-8"
-        style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
+    <div className="min-h-[60dvh] flex items-center justify-center px-4">
+      <Card padding="lg" className="max-w-lg w-full">
         <div className="mx-auto mb-4 w-14 h-14 rounded-full flex items-center justify-center text-2xl"
           style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
           ⚠
@@ -116,13 +118,7 @@ function RejectedScreen({ reason, initialType }: { reason?: string; initialType?
         <h1 className="text-xl font-bold text-(--text) text-center">{t("Your ID couldn't be verified")}</h1>
         <p className="text-sm font-medium text-(--muted) text-center mt-1">पहचान सत्यापन अस्वीकृत</p>
 
-        {reason && (
-          <div className="mt-5 rounded-xl px-4 py-3 text-sm"
-            style={{ background: "var(--error-bg)", color: "var(--error-text)", border: "1px solid color-mix(in srgb, var(--error) 25%, transparent)" }}>
-            <p className="font-semibold mb-1">{t("Reason")}</p>
-            <p>{reason}</p>
-          </div>
-        )}
+        {reason && <Alert tone="error" title={t("Reason")} className="mt-5">{reason}</Alert>}
 
         <p className="text-sm text-(--text) mt-5 leading-relaxed" style={{ opacity: 0.85 }}>
           {t("Please upload a fresh, clear photo of your")} <strong>{t("original")}</strong> {t("government ID. We'll delete the old one when you upload the new file.")}
@@ -132,50 +128,35 @@ function RejectedScreen({ reason, initialType }: { reason?: string; initialType?
         </p>
 
         <div className="mt-6 space-y-3">
-          <label className="block text-xs font-semibold text-(--muted) uppercase tracking-wide">{t("ID type")}</label>
-          <select value={idType} onChange={(e) => setIdType(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}>
-            <option value="">{t("Choose…")}</option>
-            {ID_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>{t.label} · {t.hi}</option>
-            ))}
-          </select>
+          <Field label={t("ID type")} htmlFor="gate-id-type" required>
+            <Select id="gate-id-type" value={idType} onChange={(e) => setIdType(e.target.value)}>
+              <option value="">{t("Choose…")}</option>
+              {ID_TYPES.map((o) => (
+                <option key={o.value} value={o.value}>{o.label} · {o.hi}</option>
+              ))}
+            </Select>
+          </Field>
 
           <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadFile(f); e.target.value = ""; }} />
 
           {newUrl ? (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border text-xs"
-              style={{ background: "var(--success-bg)", borderColor: "color-mix(in srgb, var(--success) 30%, transparent)", color: "var(--success-text)" }}>
-              <span>✓ {t("New ID attached")}</span>
-              <button type="button" onClick={() => setNewUrl("")}
-                className="text-[12px] px-2 py-0.5 rounded" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                {t("Replace")}
-              </button>
-            </div>
+            <Alert tone="success" action={<Button variant="ghost" size="sm" onClick={() => setNewUrl("")}>{t("Replace")}</Button>}>
+              {t("New ID attached")}
+            </Alert>
           ) : (
-            <button type="button" disabled={uploading} onClick={() => fileRef.current?.click()}
-              className="w-full px-3 py-2.5 rounded-lg border text-sm font-medium disabled:opacity-50"
-              style={{ background: "var(--bg-secondary)", borderColor: "var(--border)", color: "var(--text)" }}>
+            <Button variant="outline" full loading={uploading} onClick={() => fileRef.current?.click()}>
               {uploading ? t("Uploading…") : `📎 ${t("Upload new ID (PDF / image)")}`}
-            </button>
+            </Button>
           )}
 
-          {error && (
-            <div className="rounded-lg px-3 py-2 text-xs"
-              style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
-              {error}
-            </div>
-          )}
+          {error && <Alert tone="error">{error}</Alert>}
 
-          <button type="button" onClick={submit} disabled={submitting || uploading || !newUrl || !idType}
-            className="w-full py-2.5 rounded-xl text-sm font-bold transition-opacity hover:brightness-110 disabled:opacity-60"
-            style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
+          <Button full size="lg" loading={submitting} disabled={uploading || !newUrl || !idType} onClick={submit}>
             {submitting ? t("Submitting…") : t("Submit for re-verification")}
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

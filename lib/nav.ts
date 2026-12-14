@@ -1,177 +1,182 @@
-import type { NavItem } from "@/components/shared/SidebarNav";
+import { ROLE_LABELS as LABELS, STAFF_ROLES } from "@/lib/roles";
 
-/** Items every authenticated user sees (regardless of role). Icons are
- *  chosen so no two items in any one user's sidebar share a glyph. */
-const SHARED_ITEMS: NavItem[] = [
-  { href: "/appointments", label: "Appointments", icon: "calendar"  },
-  { href: "/chat",         label: "Chat",         icon: "chat"      },
-  { href: "/grievance",    label: "Grievance",    icon: "flame"     },
-  { href: "/training",     label: "Training",     icon: "book"      },
-  { href: "/policies",     label: "Policies",     icon: "scroll"    },
+/** Icon keys resolved to lucide glyphs inside SidebarNav. */
+export type NavIcon =
+  | "home" | "briefcase" | "bell" | "alert" | "book" | "document" | "upload" | "chat" | "search" | "calendar"
+  | "users" | "refresh" | "receipt" | "clock" | "currency" | "settings" | "shield" | "mic" | "scale" | "gavel"
+  | "folder" | "building" | "target" | "compass" | "scroll" | "flame" | "inbox" | "award" | "file-text"
+  | "user-circle" | "credit-card" | "users-team" | "trending-up" | "file-plus" | "bar-chart" | "user-plus" | "user-minus";
+
+export interface NavItem {
+  href: string;
+  /** English label — translated with t() where rendered. */
+  label: string;
+  icon: NavIcon;
+  /** Section heading. Items without one render first, ungrouped (the home). */
+  section?: string;
+  /** Light up only on the exact path (role homes, workspace entries). */
+  exact?: boolean;
+  /** Extra path prefixes that also belong to this item. */
+  match?: string[];
+}
+
+const I = (href: string, label: string, icon: NavIcon, extra: Partial<NavItem> = {}): NavItem => ({ href, label, icon, ...extra });
+
+// Shared blocks — same hrefs the app has always used.
+const ORG_STAFF = (opts: { training?: boolean; logistics?: boolean; newCase?: boolean } = {}) => [
+  ...(opts.newCase === false ? [] : [I("/cases/new", "New Case", "file-plus", { section: "Organisation" })]),
+  I("/activities",   "Activities",   "target",   { section: "Organisation" }),
+  ...(opts.logistics ? [I("/logistics", "Logistics", "briefcase", { section: "Organisation" })] : []),
+  I("/appointments", "Appointments", "calendar", { section: "Organisation" }),
+  I("/chat",         "Chat",         "chat",     { section: "Organisation" }),
+  ...(opts.training === false ? [] : [I("/training", "Training", "book", { section: "Organisation" })]),
+  I("/policies",     "Policies",     "scroll",   { section: "Organisation" }),
+  I("/grievance",    "Raise a Concern", "alert", { section: "Organisation" }),
 ];
 
-/** Role-specific items, ordered top-to-bottom in the sidebar. */
 const ROLE_ITEMS: Record<string, NavItem[]> = {
-  // Community has no case-filing entry — they're read-only viewers of cases
-  // a social worker / lawyer files for them. Adding existing cases is a
-  // litigation responsibility, not a community one.
-  //
-  // Sidebar is intentionally collapsed:
-  //  - "Help & Support" lands on /community/speak-to-us, which (along with
-  //    /community/sos and /chat) shares a tab strip so all three help
-  //    pathways live under one menu item.
-  //  - "Cases & Appointments" lands on /community/case-tracker; that page
-  //    and /community/appointments share their own tab strip too.
+  // Community: deliberately small. Help & Support bundles Speak to Us / SOS /
+  // Chat (tab strip on the page); case tracker bundles appointments.
   community: [
-    { href: "/community",                label: "Dashboard",            icon: "home"      },
-    // "Help & Support" is the consolidated entry point for Speak to Us,
-    // SOS, and Chat — each rendered as a tab inside the others so a
-    // community member can switch between them in one click.
-    { href: "/community/speak-to-us",    label: "Help & Support",       icon: "mic"       },
-    // "Cases & Appointments" lands on the case tracker; appointments live
-    // on a sibling tab.
-    { href: "/community/case-tracker",   label: "Cases & Appointments", icon: "briefcase" },
-    { href: "/community/rtps",           label: "RTPS",                 icon: "file-text" },
-    { href: "/schemes",                  label: "Schemes",              icon: "scroll"    },
-    { href: "/livelihood",               label: "Livelihood",           icon: "currency"  },
+    I("/community", "Dashboard", "home", { exact: true }),
+    I("/community/case-tracker", "Cases & Appointments", "briefcase", { section: "My Cases", match: ["/community/appointments"] }),
+    I("/community/speak-to-us",  "Help & Support",       "mic",       { section: "Help", match: ["/community/sos", "/chat"] }),
+    I("/schemes",        "Schemes",    "scroll",    { section: "Resources" }),
+    I("/livelihood",     "Livelihood", "currency",  { section: "Resources" }),
+    I("/community/rtps", "RTPS",       "file-text", { section: "Resources" }),
+    I("/training",       "Training",   "book",      { section: "Resources" }),
+    I("/grievance",      "Raise a Concern", "alert", { section: "Organisation" }),
   ],
   socialworker: [
-    { href: "/socialworker",                 label: "Dashboard",      icon: "home"        },
-    { href: "/socialworker/cases",           label: "Cases",          icon: "scale"       },
-    { href: "/socialworker/care-plans",      label: "Care Plans",     icon: "user-circle" },
-    { href: "/socialworker/queries",         label: "Queries",        icon: "search"      },
-    { href: "/socialworker/plv-requests",    label: "PLV Requests",   icon: "users"       },
-    { href: "/schemes",                       label: "Schemes",        icon: "scroll"      },
-    { href: "/livelihood",                    label: "Livelihood",     icon: "credit-card" },
-    { href: "/socialworker/escalate",        label: "Escalate",       icon: "target"      },
-    { href: "/socialworker/voice-messages",  label: "Voice Messages", icon: "mic"         },
-    { href: "/socialworker/media-scanning",  label: "Media Scanning", icon: "upload"      },
-    { href: "/socialworker/aangan",          label: "Aangan (Child)", icon: "shield"      },
+    I("/socialworker", "Dashboard", "home", { exact: true }),
+    I("/socialworker/cases",          "Cases",          "scale",       { section: "Work" }),
+    I("/cases/new",                   "New Case",       "file-plus",   { section: "Work" }),
+    I("/socialworker/voice-messages", "Voice Messages", "mic",         { section: "Work" }),
+    I("/socialworker/escalate",       "SOS Queue",      "flame",       { section: "Work" }),
+    I("/socialworker/queries",        "Queries",        "search",      { section: "Work" }),
+    I("/socialworker/care-plans",     "Care Plans",     "user-circle", { section: "Work" }),
+    I("/socialworker/plv-requests",   "PLV Requests",   "users",       { section: "Work" }),
+    I("/appointments",                "Appointments",   "calendar",    { section: "Work" }),
+    I("/socialworker/aangan",         "Aangan (Child)", "shield",      { section: "Field" }),
+    I("/socialworker/media-scanning", "Media Scanning", "upload",      { section: "Field" }),
+    I("/activities",                  "Activities",     "target",      { section: "Field" }),
+    I("/reports",     "Reports",     "document",    { section: "Reports" }),
+    I("/expenditure", "Expenditure", "credit-card", { section: "Money" }),
+    I("/schemes",     "Schemes",     "scroll",      { section: "Resources" }),
+    I("/livelihood",  "Livelihood",  "currency",    { section: "Resources" }),
+    I("/chat",      "Chat",            "chat",   { section: "Organisation" }),
+    I("/training",  "Training",        "book",   { section: "Organisation" }),
+    I("/policies",  "Policies",        "scroll", { section: "Organisation" }),
+    I("/grievance", "Raise a Concern", "alert",  { section: "Organisation" }),
   ],
   litigation: [
-    { href: "/litigation",              label: "Dashboard",    icon: "home"      },
-    { href: "/litigation/cases",        label: "Cases",        icon: "scale"     },
-    { href: "/litigation/sos",          label: "SOS Alerts",   icon: "flame"     },
-    { href: "/litigation/tools",        label: "Legal Tools",  icon: "gavel"     },
-    // Invoice / expense approval is finance / director / HR's responsibility,
-    // not litigation's. The /litigation/invoices route still exists for the
-    // head-lawyer escrow flow, but we don't surface it in the sidebar so
-    // litigation members aren't given the impression they can sign off on
-    // money.
-    // /litigation/appointments was merged into the shared /appointments hub.
-  ],
-  hr: [
-    { href: "/hr",                       label: "Dashboard",       icon: "home"       },
-    { href: "/hr/invoices",              label: "Invoices",        icon: "receipt"    },
-    { href: "/hr/expense-verification",  label: "Expense Verify",  icon: "currency"   },
-    { href: "/hr/attendance",            label: "Attendance",      icon: "clock"      },
-    { href: "/hr/onboarding",            label: "Onboarding",      icon: "user-plus"  },
-    { href: "/hr/offboarding",           label: "Offboarding",     icon: "user-minus" },
-    { href: "/hr/grievances",            label: "Grievances",      icon: "inbox"      },
-    { href: "/hr/helplines",             label: "Helplines",       icon: "bell"       },
-  ],
-  finance: [
-    { href: "/finance",          label: "Dashboard",   icon: "home"        },
-    { href: "/finance/expenses", label: "Expenses",    icon: "currency"    },
-    { href: "/finance/salaries", label: "Salaries",    icon: "credit-card" },
-  ],
-  administrator: [
-    { href: "/administrator",          label: "Dashboard",     icon: "home"       },
-    { href: "/administrator/calendar", label: "Team Calendar", icon: "users-team" },
-    { href: "/administrator/assign",   label: "Assign Tasks",  icon: "refresh"    },
-    { href: "/administrator/expenses", label: "My Expenses",   icon: "currency"   },
-    { href: "/administrator/tickets",  label: "Ticket Inbox",  icon: "inbox"      },
-    { href: "/administrator/offices",  label: "Offices",       icon: "building"   },
+    I("/litigation", "Dashboard", "home", { exact: true }),
+    I("/litigation/cases", "Cases",        "scale",     { section: "Cases" }),
+    I("/cases/new",        "New Case",     "file-plus", { section: "Cases" }),
+    I("/appointments",     "Appointments", "calendar",  { section: "Cases" }),
+    I("/litigation/sos",   "SOS Alerts",   "flame",     { section: "Cases" }),
+    I("/litigation/tools", "Legal Tools",  "gavel",     { section: "Tools" }),
+    I("/reports",          "Reports",      "document",  { section: "Reports" }),
+    I("/expenditure",      "Expenditure",  "credit-card", { section: "Money" }),
+    ...ORG_STAFF({ newCase: false }).filter((i) => i.href !== "/appointments"),
   ],
   director: [
-    { href: "/director",                    label: "Dashboard",         icon: "home"        },
-    { href: "/director/projects",           label: "Projects",          icon: "folder"      },
-    { href: "/director/hearings",           label: "Hearings",          icon: "calendar"    },
-    { href: "/director/calendar",           label: "Team Calendar",     icon: "users-team"  },
-    { href: "/director/cases",              label: "Cases",             icon: "scale"       },
-    { href: "/director/users",              label: "Users",             icon: "users"       },
-    { href: "/director/grievances",         label: "Grievances",        icon: "inbox"       },
-    { href: "/director/assign",             label: "Assign",            icon: "refresh"     },
-    { href: "/director/head-lawyers",       label: "Head Lawyers",      icon: "award"       },
-    { href: "/director/jan-sahayak-pro",    label: "JNA Pro",           icon: "gavel"       },
-    { href: "/director/event-pipeline",     label: "Event Pipeline",    icon: "trending-up" },
-    { href: "/director/invoices",           label: "Invoice Approvals", icon: "receipt"     },
-    { href: "/director/expense-approvals",  label: "Expense Approvals", icon: "currency"    },
+    I("/director", "Dashboard", "home", { exact: true }),
+    I("/director/cases",    "All Cases",     "scale",      { section: "Cases" }),
+    I("/director/assign",   "Assign Lawyers","refresh",    { section: "Cases" }),
+    I("/director/hearings", "Hearings",      "calendar",   { section: "Cases" }),
+    I("/director/calendar", "Team Calendar", "users-team", { section: "Cases" }),
+    I("/director/expense-approvals", "Expense Approvals", "currency", { section: "Approvals" }),
+    I("/director/invoices",          "Invoice Approvals", "receipt",  { section: "Approvals" }),
+    I("/director/grievances",        "Grievance Inbox",   "inbox",    { section: "Approvals" }),
+    I("/director/users",        "Users",        "users", { section: "People" }),
+    I("/director/head-lawyers", "Head Lawyers", "award", { section: "People" }),
+    I("/director/projects", "Projects",       "folder",      { section: "Money" }),
+    I("/expenditure",       "Expenditure",    "credit-card", { section: "Money" }),
+    I("/director/jan-sahayak-pro", "JNA Pro",        "gavel",       { section: "Tools" }),
+    I("/director/event-pipeline",  "Event Pipeline", "trending-up", { section: "Tools" }),
+    I("/reports", "Reports", "document", { section: "Organisation" }),
+    ...ORG_STAFF({ logistics: true }),
+  ],
+  hr: [
+    I("/hr", "Dashboard", "home", { exact: true }),
+    I("/hr/onboarding",  "Onboarding",      "user-plus",  { section: "People" }),
+    I("/hr/offboarding", "Offboarding",     "user-minus", { section: "People" }),
+    I("/hr/attendance",  "Attendance",      "clock",      { section: "People" }),
+    I("/hr/grievances",  "Grievance Inbox", "inbox",      { section: "People" }),
+    I("/hr/invoices",             "Invoices",             "receipt",     { section: "Money" }),
+    I("/hr/expense-verification", "Expense Verification", "currency",    { section: "Money" }),
+    I("/expenditure",             "Expenditure",          "credit-card", { section: "Money" }),
+    I("/reports",      "Reports",   "document", { section: "Reports" }),
+    I("/hr/helplines", "Helplines", "bell",     { section: "Setup" }),
+    ...ORG_STAFF(),
+  ],
+  finance: [
+    I("/finance", "Dashboard", "home", { exact: true }),
+    I("/finance/expenses", "Expenses",       "currency",    { section: "Payments" }),
+    I("/finance/salaries", "Salaries",       "credit-card", { section: "Payments" }),
+    I("/reports",          "Reports",        "document",    { section: "Reports" }),
+    I("/expenditure",      "Expenditure",    "receipt",     { section: "Money" }),
+    ...ORG_STAFF({ training: false }), // finance never sees /training (legacy rule)
+  ],
+  administrator: [
+    I("/administrator", "Dashboard", "home", { exact: true }),
+    I("/administrator/tickets",  "Ticket Inbox",  "inbox",      { section: "Operations" }),
+    I("/administrator/assign",   "Assign Tasks",  "refresh",    { section: "Operations" }),
+    I("/administrator/calendar", "Team Calendar", "users-team", { section: "Operations" }),
+    I("/administrator/offices",  "Offices",       "building",   { section: "Operations" }),
+    I("/logistics",              "Logistics",     "briefcase",  { section: "Operations" }),
+    I("/administrator/expenses", "My Expenses",    "currency",    { section: "Money" }),
+    I("/expenditure",            "Expenditure",    "credit-card", { section: "Money" }),
+    I("/reports", "Reports", "document", { section: "Reports" }),
+    ...ORG_STAFF(),
   ],
   superadmin: [
-    { href: "/superadmin",            label: "Overview",       icon: "compass"     },
-    { href: "/superadmin/projects",   label: "Projects",       icon: "folder"      },
-    { href: "/director/calendar",     label: "Team Calendar",  icon: "users-team"  },
-    { href: "/director/users",        label: "Users",          icon: "users"       },
-    { href: "/director/cases",        label: "All Cases",      icon: "scale"       },
-    { href: "/director",              label: "Director",       icon: "settings"    },
-    { href: "/hr",                    label: "HR",             icon: "user-plus"   },
-    { href: "/litigation",            label: "Litigation",     icon: "gavel"       },
-    { href: "/socialworker",          label: "Social Worker",  icon: "user-circle" },
-    { href: "/finance",               label: "Finance",        icon: "trending-up" },
-    { href: "/administrator",         label: "Administrator",  icon: "building"    },
+    I("/superadmin", "Overview", "compass", { exact: true }),
+    I("/director/users",      "Users",         "users",      { section: "Platform" }),
+    I("/superadmin/projects", "Projects",      "folder",     { section: "Platform" }),
+    I("/director/cases",      "All Cases",     "scale",      { section: "Platform" }),
+    I("/director/calendar",   "Team Calendar", "users-team", { section: "Platform" }),
+    I("/director",      "Director",      "settings",    { section: "Workspaces", exact: true }),
+    I("/hr",            "HR",            "user-plus",   { section: "Workspaces", exact: true }),
+    I("/litigation",    "Litigation",    "gavel",       { section: "Workspaces", exact: true }),
+    I("/socialworker",  "Social Worker", "user-circle", { section: "Workspaces", exact: true }),
+    I("/finance",       "Finance",       "trending-up", { section: "Workspaces", exact: true }),
+    I("/administrator", "Administrator", "building",    { section: "Workspaces", exact: true }),
+    I("/reports",          "Reports",        "document",    { section: "Reports & Money" }),
+    I("/expenditure",      "Expenditure",    "credit-card", { section: "Reports & Money" }),
+    ...ORG_STAFF({ logistics: true }),
   ],
 };
 
-/** Cross-role utility items shown to every staff role. */
-const STAFF_ITEMS: NavItem[] = [
-  { href: "/cases/new",     label: "New Case",     icon: "file-plus" },
-  { href: "/activities",    label: "Activities",   icon: "target"    },
-  { href: "/reports",       label: "Report",       icon: "document"  },
-  { href: "/expenditure",   label: "Expenditure",  icon: "currency"  },
-];
-
-/** Logistics is an admin-only function — fulfilling tickets, raising office
- *  spend, etc. Only roles who actually act on logistics requests should see
- *  the link. Field staff (socialworker / litigation / hr / finance) raise
- *  tickets via /grievance or in-page widgets, not through a top-level
- *  "Logistics" sidebar entry. */
-const LOGISTICS_ROLES = ["administrator", "director", "superadmin"];
-const LOGISTICS_ITEM: NavItem = { href: "/logistics", label: "Logistics", icon: "briefcase" };
-
-/** Build the full sidebar for a given role.
- *  Dashboard always pinned to top; everything else sorted alphabetically by
- *  label. The profile is reached from the user's name in the sidebar footer
- *  (standard practice), so it's no longer a separate nav item. */
-export function navItemsFor(role: string): NavItem[] {
-  const base = ROLE_ITEMS[role] ?? [];
-  // Activities is staff-only (community gated out). Logistics is gated to
-  // the roles who fulfil tickets — administrator / director / superadmin —
-  // so the link doesn't sit in every staff sidebar by default.
-  const utility: NavItem[] = role === "community"
-    ? []
-    : LOGISTICS_ROLES.includes(role)
-      ? [...STAFF_ITEMS, LOGISTICS_ITEM]
-      : STAFF_ITEMS;
-
-  // Per-role pruning of the SHARED_ITEMS strip:
-  //  - community has /community/appointments (DB-only freebusy flow) +
-  //    /community/case-tracker bundled as "Cases & Appointments" in the
-  //    role strip, and Speak to Us / SOS / Chat bundled as "Help &
-  //    Support". So /appointments, /chat, and /policies are all dropped
-  //    from the shared strip to avoid duplication.
-  //  - finance never sees /training (legacy decision).
-  let shared: NavItem[];
-  if (role === "community") {
-    shared = SHARED_ITEMS.filter(i => i.href !== "/appointments" && i.href !== "/policies" && i.href !== "/chat");
-  } else if (role === "finance") {
-    shared = SHARED_ITEMS.filter(i => i.href !== "/training");
-  } else {
-    shared = SHARED_ITEMS;
-  }
-
-  const all = [...base, ...utility, ...shared];
-  const dashboardItem = all.find((i) => i.label === "Dashboard" || i.label === "Overview");
-  const rest = all
-    .filter((i) => i !== dashboardItem)
-    .sort((a, b) => a.label.localeCompare(b.label));
-
-  return [
-    ...(dashboardItem ? [dashboardItem] : []),
-    ...rest,
-  ];
+export interface NavOptions {
+  /** Litigation members who approve invoices get an extra "Approvals" entry. */
+  isHeadLawyer?: boolean;
 }
 
-// Role labels live in lib/roles.ts (single source); re-exported here so
-// existing `import { ROLE_LABELS } from "@/lib/nav"` call sites keep working.
-export { ROLE_LABELS } from "@/lib/roles";
+/** Ordered, grouped sidebar for a role. No alphabetical sort — order is design. */
+export function navItemsFor(role: string, opts: NavOptions = {}): NavItem[] {
+  const items = [...(ROLE_ITEMS[role] ?? [])];
+  if (role === "litigation" && opts.isHeadLawyer) {
+    const at = items.findIndex((i) => i.section === "Money");
+    items.splice(at < 0 ? items.length : at, 0, I("/litigation/invoices", "Invoices to Approve", "receipt", { section: "Approvals" }));
+  }
+  return items;
+}
+
+/** The single item that should light up for a pathname (longest match wins,
+ *  so "/reports/expenses" beats "/reports"). */
+export function activeNavHref(items: NavItem[], pathname: string): string | null {
+  let best: { href: string; len: number } | null = null;
+  for (const it of items) {
+    const cands = [it.href, ...(it.match ?? [])];
+    for (const c of cands) {
+      const hit = it.exact && c === it.href ? pathname === c : (pathname === c || pathname.startsWith(c + "/"));
+      if (hit && (!best || c.length > best.len)) best = { href: it.href, len: c.length };
+    }
+  }
+  return best?.href ?? null;
+}
+
+export const ROLE_LABELS = LABELS;
+export { STAFF_ROLES };

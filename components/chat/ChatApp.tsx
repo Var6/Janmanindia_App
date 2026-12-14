@@ -348,7 +348,7 @@ export default function ChatApp({ currentUserId, currentUserRole }: Props) {
     : conversations;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-3 h-[calc(100vh-160px)]">
+    <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-3 h-[calc(100dvh-6.5rem-var(--shell-bottom,0px))] min-h-[24rem]">
       {/* Sidebar */}
       <aside className="rounded-xl border border-(--border) bg-(--surface) overflow-hidden flex flex-col">
         <div className="px-3 py-2.5 border-b border-(--border) flex items-center justify-between">

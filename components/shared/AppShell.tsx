@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import User from "@/models/User";
-import SidebarNav from "@/components/shared/SidebarNav";
-import TopBar from "@/components/shared/TopBar";
+import HeadLawyer from "@/models/HeadLawyer";
+import ShellFrame from "@/components/shared/ShellFrame";
 import VerificationGate from "@/components/community/VerificationGate";
 import { navItemsFor, ROLE_LABELS } from "@/lib/nav";
 
@@ -24,7 +24,6 @@ export default async function AppShell({ allow, children }: Props) {
     redirect(`/${session.role}`);
   }
 
-  const navItems = navItemsFor(session.role);
   const roleLabel = ROLE_LABELS[session.role] ?? session.role;
 
   // Pre-load the avatar on the server so the sidebar doesn't need a client fetch
@@ -41,6 +40,9 @@ export default async function AppShell({ allow, children }: Props) {
   // superadmin just granted shows up without forcing a re-login). Always
   // includes the active role.
   let assignedRoles:   string[] = [session.role];
+  // Litigation members who approve invoices (HeadLawyer) get the extra
+  // "Invoices to Approve" entry — the page already exists and guards itself.
+  let isHeadLawyer = false;
   if (await tryConnectDB()) {
     if (session.role === "community") {
       const user = await User.findById(session.id)
@@ -54,8 +56,12 @@ export default async function AppShell({ allow, children }: Props) {
       const user = await User.findById(session.id).select("avatarUrl role roles").lean();
       avatarUrl = user?.avatarUrl ?? undefined;
       if (user) assignedRoles = Array.from(new Set([session.role, user.role, ...(user.roles ?? [])]));
+      if (session.role === "litigation") {
+        isHeadLawyer = !!(await HeadLawyer.exists({ user: session.id }).catch(() => null));
+      }
     }
   }
+  const navItems = navItemsFor(session.role, { isHeadLawyer });
 
   // Community gate. Even though the dashboard / sidebar still renders so the
   // user can see their name + sign out, the page content is replaced with
@@ -63,25 +69,16 @@ export default async function AppShell({ allow, children }: Props) {
   const gated = session.role === "community" && verifyStatus && verifyStatus !== "verified";
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <SidebarNav navItems={navItems} roleLabel={roleLabel} userName={session.name} roleSlug={session.role} initialAvatarUrl={avatarUrl} />
-
-      <main className="flex-1 overflow-y-auto flex flex-col">
-        <TopBar userName={session.name} role={session.role} roles={assignedRoles} />
-        <div className="flex-1">
-          <div className="max-w-7xl mx-auto px-5 sm:px-6 py-6">
-            {gated ? (
-              <VerificationGate
-                status={verifyStatus as "pending" | "rejected"}
-                rejectionReason={rejectionReason}
-                govtIdType={govtIdType}
-              />
-            ) : (
-              children
-            )}
-          </div>
-        </div>
-      </main>
-    </div>
+    <ShellFrame navItems={navItems} roleLabel={roleLabel} userName={session.name} roleSlug={session.role} roles={assignedRoles} initialAvatarUrl={avatarUrl}>
+      {gated ? (
+        <VerificationGate
+          status={verifyStatus as "pending" | "rejected"}
+          rejectionReason={rejectionReason}
+          govtIdType={govtIdType}
+        />
+      ) : (
+        children
+      )}
+    </ShellFrame>
   );
 }

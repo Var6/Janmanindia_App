@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { DEFAULT_LANG, isLang, translate, type Lang } from "@/lib/i18n";
 
@@ -51,6 +53,7 @@ export default function LanguageProvider({
     document.documentElement.lang = lang;
   }, [lang]);
 
+  const router = useRouter();
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
     try {
@@ -58,7 +61,10 @@ export default function LanguageProvider({
       // 1-year cookie so server components can read the choice in future.
       document.cookie = `lang=${l}; path=/; max-age=31536000; samesite=lax`;
     } catch { /* storage may be unavailable */ }
-  }, []);
+    // Server-rendered strings (getServerT) only change on the next render —
+    // refresh so the whole page switches, not just client components.
+    router.refresh();
+  }, [router]);
 
   const t = useCallback((source: string) => translate(lang, source), [lang]);
 

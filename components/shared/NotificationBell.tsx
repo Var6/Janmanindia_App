@@ -1,20 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Bell } from "lucide-react";
 import { useT } from "@/components/i18n/LanguageProvider";
 import { useToast } from "@/components/ui/ToastProvider";
+import IconButton from "@/components/ui/IconButton";
+import EmptyState from "@/components/ui/EmptyState";
 
-interface Notif {
-  _id: string;
-  type: string;
-  title: string;
-  body?: string;
-  link?: string;
-  read: boolean;
-  createdAt: string;
-}
-
+interface Notif { _id: string; type: string; title: string; body?: string; link?: string; read: boolean; createdAt: string; }
 const POLL_MS = 60_000;
+
+function timeAgo(iso: string, t: (s: string) => string): string {
+  const diff = Math.max(0, Date.now() - new Date(iso).getTime());
+  const m = Math.floor(diff / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  if (m < 1) return t("Just now");
+  if (m < 60) return `${m}m`;
+  if (h < 24) return `${h}h`;
+  if (d < 7) return `${d}d`;
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
 
 export default function NotificationBell() {
   const t = useT();
@@ -31,16 +35,12 @@ export default function NotificationBell() {
       const d = await res.json();
       setItems(d.notifications ?? []);
       setUnread(d.unread ?? 0);
-      // Pop a ribbon toast the first time we see unread notifications this session.
       if (!seededRef.current) {
         seededRef.current = true;
-        if ((d.unread ?? 0) > 0) {
-          toast(`${d.unread} ${t("new notification(s)")}`, "info");
-        }
+        if ((d.unread ?? 0) > 0) toast(`${d.unread} ${t("new notification(s)")}`, "info");
       }
     } catch { /* ignore */ }
   }
-
   useEffect(() => {
     load();
     const id = setInterval(load, POLL_MS);
@@ -48,6 +48,7 @@ export default function NotificationBell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Contract kept: opening the panel marks everything read (PATCH { all: true }).
   async function markAllRead() {
     setUnread(0);
     setItems((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -56,53 +57,33 @@ export default function NotificationBell() {
 
   return (
     <div className="relative">
-      <button
-        type="button"
-        onClick={() => { setOpen((o) => !o); if (!open && unread > 0) markAllRead(); }}
-        title={t("Notifications")}
-        className="relative flex items-center justify-center w-8 h-8 rounded-full hover:bg-(--bg-secondary) transition-colors text-(--muted) hover:text-(--text)"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M13.7 21a2 2 0 0 1-3.4 0" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        {unread > 0 && (
-          <span
-            className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full text-[11px] font-bold flex items-center justify-center"
-            style={{ background: "#dc2626", color: "#fff" }}
-          >
-            {unread > 9 ? "9+" : unread}
-          </span>
-        )}
-      </button>
-
+      <IconButton icon={<Bell size={18} />} label={t("Notifications")} badge={unread} noTip
+        aria-expanded={open} aria-haspopup="dialog"
+        onClick={() => { setOpen((o) => !o); if (!open && unread > 0) markAllRead(); }} />
       {open && (
         <>
-          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <div
-            className="absolute right-0 mt-1.5 z-30 w-80 max-h-96 overflow-y-auto rounded-xl border"
-            style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-md)" }}
-          >
-            <p className="px-3 py-2 text-[11px] uppercase tracking-wide font-semibold border-b sticky top-0"
-              style={{ color: "var(--muted)", borderColor: "var(--border)", background: "var(--surface)" }}>
-              {t("Notifications")}
-            </p>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} aria-hidden />
+          <div role="dialog" aria-label={t("Notifications")}
+            className="absolute right-0 mt-1.5 z-30 w-[min(22rem,calc(100vw-1.5rem))] max-h-[70dvh] overflow-y-auto rounded-[var(--radius-card)] border bg-(--surface) border-(--border)"
+            style={{ boxShadow: "var(--shadow-lg)" }}>
+            <p className="px-3.5 py-2.5 text-xs uppercase tracking-wide font-semibold border-b border-(--border) sticky top-0 bg-(--surface) text-(--muted)">{t("Notifications")}</p>
             {items.length === 0 ? (
-              <p className="px-3 py-6 text-center text-xs text-(--muted)">{t("No notifications.")}</p>
-            ) : (
-              items.map((n) => {
-                const inner = (
-                  <div className="px-3 py-2.5 border-b last:border-b-0 hover:bg-(--bg-secondary) transition-colors"
-                    style={{ borderColor: "var(--border)" }}>
-                    <p className="text-sm font-semibold text-(--text)">{n.title}</p>
+              <div className="p-3"><EmptyState size="sm" title={t("No notifications.")} /></div>
+            ) : items.map((n) => {
+              const inner = (
+                <div className={`flex gap-3 px-3.5 py-2.5 border-b last:border-b-0 border-(--border) hover:bg-(--bg-secondary) transition-colors ${n.read ? "" : "bg-(--accent-subtle)/40"}`}>
+                  <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? "opacity-0" : ""}`} style={{ background: "var(--accent)" }} aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-(--text) leading-snug">{n.title}</p>
                     {n.body && <p className="text-xs text-(--muted) mt-0.5 leading-snug">{n.body}</p>}
                   </div>
-                );
-                return n.link
-                  ? <a key={n._id} href={n.link} onClick={() => setOpen(false)} className="block">{inner}</a>
-                  : <div key={n._id}>{inner}</div>;
-              })
-            )}
+                  <span className="text-[11px] text-(--muted-2) shrink-0 tabular-nums">{timeAgo(n.createdAt, t)}</span>
+                </div>
+              );
+              return n.link
+                ? <a key={n._id} href={n.link} onClick={() => setOpen(false)} className="block">{inner}</a>
+                : <div key={n._id}>{inner}</div>;
+            })}
           </div>
         </>
       )}
