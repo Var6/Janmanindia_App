@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import mongoose from "mongoose";
+import { Gavel } from "lucide-react";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import Case from "@/models/Case";
@@ -8,19 +9,10 @@ import NoDBBanner from "@/components/shared/NoDBBanner";
 import CreateLitigationCaseForm from "@/components/shared/CreateLitigationCaseForm";
 import CreateClientButton from "@/components/shared/CreateClientButton";
 import PageHeader from "@/components/ui/PageHeader";
+import { SkeletonTable } from "@/components/ui/Skeleton";
 import LitigationCasesList, { type LitCaseRow } from "@/components/litigation/LitigationCasesList";
 import { getServerT, getServerLang } from "@/lib/i18n-server";
 import { translateTitles } from "@/lib/translate-batch-server";
-
-const STATUS_STYLE_LIT: Record<string, { background: string; color: string }> = {
-  Open:       { background: "var(--info-bg)",      color: "var(--info-text)"    },
-  Closed:     { background: "var(--bg-secondary)", color: "var(--muted)"        },
-  Escalated:  { background: "var(--error-bg)",     color: "var(--error-text)"   },
-  Pending:    { background: "var(--warning-bg)",   color: "var(--warning-text)" },
-  Dismissed:  { background: "var(--error-bg)",     color: "var(--error-text)"   },
-  Disposal:   { background: "var(--success-bg)",   color: "var(--success-text)" },
-  Withdrawn:  { background: "var(--bg-secondary)", color: "var(--muted)"        },
-};
 
 export default async function LitigationCasesPage() {
   const session = await getSessionFromCookies();
@@ -55,7 +47,7 @@ export default async function LitigationCasesPage() {
   // in the active language without per-row API calls.
   const tt = await translateTitles(cases.map((c) => c.caseTitle), await getServerLang());
 
-  // Court label shown on each card (mirrors the previous inline logic).
+  // Court label shown on each row (mirrors the previous inline logic).
   const courtLabel = (c: (typeof cases)[number]) =>
     c.courtType === "district" ? (c.courtName ?? t("Civil / District Court"))
     : c.courtType === "supreme" ? t("Supreme Court")
@@ -63,8 +55,9 @@ export default async function LitigationCasesPage() {
     : c.path === "criminal"     ? t("Criminal")
     : (c.courtName ?? t("High Court"));
 
-  // Serialize active cases for the interactive (filter / sort) client list.
-  const activeRows: LitCaseRow[] = open.map((c) => ({
+  // Serialize for the interactive (filter / sort / export) client list. The
+  // same shape serves both the Active and Closed tabs.
+  const toRow = (c: (typeof cases)[number]): LitCaseRow => ({
     id: String(c._id),
     caseNumber: c.caseNumber ?? "",
     courtNumber: c.courtCaseNumber ?? "",
@@ -78,54 +71,26 @@ export default async function LitigationCasesPage() {
     docs: c.documents?.length ?? 0,
     diary: c.caseDiary?.length ?? 0,
     isPrivate: !!c.isPrivate,
-  }));
+  });
+  const activeRows = open.map(toRow);
+  const closedRows = closed.map(toRow);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {!dbOk && <NoDBBanner />}
 
-      <PageHeader icon="⚖️" title={t("My Cases")}
+      <PageHeader icon={<Gavel size={24} />} title={t("My Cases")}
         subtitle={`${open.length} ${t("active")} · ${closed.length} ${t("closed")} · ${t("sorted by next hearing date")}`}>
         <CreateClientButton />
         <CreateLitigationCaseForm />
       </PageHeader>
 
-      <section>
-        <h2 className="font-semibold text-(--text) mb-3">{t("Active Cases")}</h2>
-        {open.length === 0 ? (
-          <div className="py-16 text-center bg-(--surface) rounded-2xl border border-(--border)">
-            <p className="text-sm text-(--muted)">{dbOk ? t("No active cases assigned.") : t("Connect database.")}</p>
-          </div>
-        ) : (
-          <LitigationCasesList rows={activeRows} />
-        )}
-      </section>
-
-      {closed.length > 0 && (
-        <section>
-          <h2 className="font-semibold text-(--text) mb-3">{t("Closed / Dismissed")}</h2>
-          <div className="space-y-2">
-            {closed.map((c) => {
-              const cst = STATUS_STYLE_LIT[c.status] ?? STATUS_STYLE_LIT.Closed;
-              return (
-                <Link key={String(c._id)} href={`/litigation/cases/${String(c._id)}`}
-                  className="flex items-center gap-3 px-5 py-3 rounded-xl border border-(--border) hover:border-(--accent) transition-colors"
-                  style={{ background: "var(--surface)" }}>
-                  {c.caseNumber && (
-                    <span className="text-xs font-mono shrink-0 px-1.5 py-0.5 rounded"
-                      style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                      {c.caseNumber}
-                    </span>
-                  )}
-                  <p className="text-sm text-(--muted) truncate flex-1">{tt(c.caseTitle)}</p>
-                  <span className="shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full" style={cst}>
-                    {c.status}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
+      {!dbOk ? (
+        <p className="text-sm text-(--muted)">{t("Connect database.")}</p>
+      ) : (
+        <Suspense fallback={<SkeletonTable rows={6} />}>
+          <LitigationCasesList active={activeRows} closed={closedRows} />
+        </Suspense>
       )}
     </div>
   );

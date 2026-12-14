@@ -8,12 +8,15 @@
  * litigation members so the case can be shared at creation time.
  *
  * Sister of `CreateCaseForm` — that one is used by SW / director and stays
- * intentionally minimal. This is the heavy form for the lawyers.
+ * intentionally minimal. This is the heavy form for the lawyers. It opens in
+ * a right-hand drawer (or inline on /cases/new) with a numbered section
+ * stepper that doubles as a jump-nav.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "@/components/i18n/LanguageProvider";
 import { useRouter } from "next/navigation";
+import { Lock, Plus, Search } from "lucide-react";
 import {
   COURT_TYPES, INDIAN_STATES, HIGH_COURTS, DISTRICT_COURTS,
   CASE_NUMBER_HINTS, FILING_STATUSES, REPORTING_STATUSES, LITIGATION_STATUSES,
@@ -22,6 +25,14 @@ import {
 } from "@/lib/courts";
 import { CASE_TYPES, lookupCaseType } from "@/lib/case-types";
 import { caseTypesForCourt, lookupECourtType, type ECourtCaseType } from "@/lib/ecourts-case-types";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Drawer from "@/components/ui/Drawer";
+import Alert from "@/components/ui/Alert";
+import Stepper from "@/components/ui/Stepper";
+import Field, { Input, Select, Textarea } from "@/components/ui/Field";
+import { useToast } from "@/components/ui/ToastProvider";
+import { Spinner } from "@/components/ui/LoadingState";
 
 /** Friendly group headers for the cascaded case-type dropdown. */
 const FLOW_LABELS: Record<ECourtCaseType["flow"], string> = {
@@ -58,13 +69,26 @@ function buildPartyTitle(petitioners: string[], respondents: string[]): string {
   return `${left} vs ${right}`;
 }
 
-export default function CreateLitigationCaseForm() {
+const STEPS = [
+  { id: "court",    label: "Court" },
+  { id: "parties",  label: "Parties" },
+  { id: "subject",  label: "Subject" },
+  { id: "contacts", label: "Contacts" },
+  { id: "type",     label: "Type & number" },
+  { id: "status",   label: "Status" },
+  { id: "people",   label: "Client & team" },
+];
+
+export default function CreateLitigationCaseForm({ defaultOpen = false }: { defaultOpen?: boolean } = {}) {
   const router = useRouter();
   const t = useT();
+  const { toast } = useToast();
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [step, setStep] = useState("court");
+  const formRef = useRef<HTMLFormElement>(null);
 
   /* ── Private case — visible ONLY to me (the creating lawyer) ─────── */
   const [isPrivate, setIsPrivate] = useState(false);
@@ -123,11 +147,11 @@ export default function CreateLitigationCaseForm() {
   // readability. "Other" courts have no fixed list → fall back to the legacy
   // grouped catalog below.
   const availableTypes = useMemo(() => caseTypesForCourt(courtType), [courtType]);
-  const typeValue = (t: ECourtCaseType) => t.code ?? t.name;
+  const typeValue = (ct: ECourtCaseType) => ct.code ?? ct.name;
   const typesByFlow = useMemo(() => {
     const order: ECourtCaseType["flow"][] = ["criminal", "family", "civil", "writ"];
     return order
-      .map((flow) => ({ flow, types: availableTypes.filter((t) => t.flow === flow) }))
+      .map((flow) => ({ flow, types: availableTypes.filter((ct) => ct.flow === flow) }))
       .filter((g) => g.types.length > 0);
   }, [availableTypes]);
 
@@ -135,7 +159,7 @@ export default function CreateLitigationCaseForm() {
   // the new list so we never submit a mismatched (court, type) pair.
   useEffect(() => {
     if (availableTypes.length === 0) return; // "other" — keep whatever's chosen
-    if (caseType && !availableTypes.some((t) => typeValue(t) === caseType)) {
+    if (caseType && !availableTypes.some((ct) => typeValue(ct) === caseType)) {
       setCaseType("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,13 +234,31 @@ export default function CreateLitigationCaseForm() {
     return otherCourtName.trim();
   }, [courtType, highCourt, districtCourt, districtOther, otherCourtName]);
 
-  function reset() {
-    setOpen(false);
+  /* ── Section scroll-spy for the stepper ──────────────────────────── */
+  useEffect(() => {
+    if (!open) return;
+    const els = STEPS.map((s) => document.getElementById(`lit-${s.id}`)).filter(Boolean) as HTMLElement[];
+    if (els.length === 0) return;
+    const io = new IntersectionObserver((entries) => {
+      const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (hit) setStep(hit.target.id.replace("lit-", ""));
+    }, { rootMargin: "-15% 0px -70% 0px", threshold: 0 });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [open, isPrivate]);
+
+  function jump(id: string) {
+    setStep(id);
+    document.getElementById(`lit-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function clearForm() {
     setCourtType("highcourt");
     setHighCourt(""); setState(""); setDistrictCourt(""); setDistrictOther(""); setOtherCourtName("");
     setPetitioners([]); setRespondents([]); setPetitionerDraft(""); setRespondentDraft(""); setTitleOverride("");
     setSubjectCourtThey(""); setSubjectOurPoints(""); setECourtLink("");
     setDistrict(""); setReporterName(""); setReporterPhone(""); setPocName(""); setPocPhone(""); setPocAddress("");
+    setProjectId(""); setProjectPhase("");
     setCaseType("");
     setHasNumber(true);
     setCourtCaseNumber(""); setFirNumber(""); setPoliceStation(""); setRelevantSections("");
@@ -224,8 +266,11 @@ export default function CreateLitigationCaseForm() {
     setCaseStatus("Pending");
     setCommunity(null); setCommunityQuery(""); setCommunityResults([]);
     setShareWith([]); setLawyerQuery(""); setLawyerResults([]);
+    setIsPrivate(false);
     setError("");
+    setStep("court");
   }
+  function reset() { setOpen(defaultOpen); clearForm(); }
 
   function commitChip(side: "petitioners" | "respondents") {
     const draft = side === "petitioners" ? petitionerDraft : respondentDraft;
@@ -240,36 +285,41 @@ export default function CreateLitigationCaseForm() {
     }
   }
 
+  function fail(msg: string) {
+    setError(msg);
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
 
-    if (!finalTitle.trim()) { setError("Add at least one petitioner and one respondent — the case title is built from these."); return; }
-    if (!caseType) { setError("Pick a case type so we can route the workflow (criminal vs civil/HC)."); return; }
+    if (!finalTitle.trim()) { fail(t("Add at least one petitioner and one respondent — the case title is built from these.")); return; }
+    if (!caseType) { fail(t("Pick a case type so we can route the workflow (criminal vs civil/HC).")); return; }
     // Private cases skip the intake gate — no reporter / point of contact.
     if (!isPrivate) {
-      if (!reporterName.trim() || !reporterPhone.trim()) { setError("Reporter name and mobile number are required."); return; }
-      if (!pocName.trim() || !pocPhone.trim()) { setError("A point of contact (name and phone) is required."); return; }
+      if (!reporterName.trim() || !reporterPhone.trim()) { fail(t("Reporter name and mobile number are required.")); return; }
+      if (!pocName.trim() || !pocPhone.trim()) { fail(t("A point of contact (name and phone) is required.")); return; }
     }
 
-    if (courtType === "highcourt" && !highCourt) { setError("Select the High Court."); return; }
+    if (courtType === "highcourt" && !highCourt) { fail(t("Select the High Court.")); return; }
     if (courtType === "district") {
-      if (!state) { setError("Select the state for the district court."); return; }
-      if (!districtCourt) { setError("Select the district court (or pick \"Other (specify)\" and type the name)."); return; }
+      if (!state) { fail(t("Select the state for the district court.")); return; }
+      if (!districtCourt) { fail(t("Select the district court (or pick \"Other (specify)\" and type the name).")); return; }
       if (districtCourt === "Other (specify)" && !districtOther.trim()) {
-        setError("Type the court name in the \"Other\" box."); return;
+        fail(t("Type the court name in the \"Other\" box.")); return;
       }
     }
     if (courtType === "other" && !otherCourtName.trim()) {
-      setError("Type the tribunal / forum name."); return;
+      fail(t("Type the tribunal / forum name.")); return;
     }
 
     if (hasNumber && !courtCaseNumber.trim()) {
-      setError("Enter the court case / registration number, or switch to \"Filing in progress\" if it's not assigned yet.");
+      fail(t("Enter the court case / registration number, or switch to \"Filing in progress\" if it's not assigned yet."));
       return;
     }
     if (!hasNumber && reportingStatus === "conflict" && !defectDeadline) {
-      setError("A defect deadline is required when reporting status is \"Conflict / defect\".");
+      fail(t("A defect deadline is required when reporting status is \"Conflict / defect\"."));
       return;
     }
 
@@ -277,7 +327,7 @@ export default function CreateLitigationCaseForm() {
     // types), then fall back to the legacy grouped catalog (used for "Other"
     // courts and older codes).
     const meta = lookupECourtType(caseType) ?? lookupCaseType(caseType);
-    if (!meta) { setError("That case type isn't recognised."); return; }
+    if (!meta) { fail(t("That case type isn't recognised.")); return; }
 
     setSubmitting(true);
     try {
@@ -341,92 +391,50 @@ export default function CreateLitigationCaseForm() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to create case.");
+        fail(data.error ?? t("Failed to create case."));
         return;
       }
+      toast(`${t("Case created")}${data?.case?.caseNumber ? ` · ${data.case.caseNumber}` : ""}`, "success");
       reset();
       router.refresh();
       // Hop straight to the new case so the lawyer can start logging.
       const id = data?.case?._id;
       if (id) router.push(`/litigation/cases/${id}`);
     } catch {
-      setError("Network error.");
+      fail(t("Network error."));
     } finally {
       setSubmitting(false);
     }
   }
 
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)}
-        className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90"
-        style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-4 h-4">
-          <path d="M3 8h10M8 3v10"/>
-        </svg>
-        {t("Add new case")}
-      </button>
-    );
-  }
+  const stepItems = STEPS.map((s) => ({ id: s.id, label: t(s.label) }));
 
-  return (
-    <form onSubmit={handleSubmit} className="rounded-2xl border p-6 space-y-6"
-      style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-(--text)">{t("Add new case")}</h2>
-          <p className="text-xs text-(--muted) mt-0.5">{t("Fill what you have. Anything not yet known can be added later from the case page.")}</p>
-        </div>
-        <button type="button" onClick={reset}
-          className="text-xs text-(--muted) hover:text-(--text) px-2 py-1 rounded-lg hover:bg-(--bg-secondary) transition-colors">
-          {t("Cancel")}
-        </button>
+  const body = (
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-7 scroll-mt-20">
+      <div className={defaultOpen ? "" : "sticky top-0 z-10 -mx-4 sm:-mx-5 px-4 sm:px-5 py-2 bg-(--surface) border-b border-(--border)"}>
+        <Stepper steps={stepItems} current={step} onSelect={jump} />
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg text-sm"
-          style={{ background: "var(--error-bg)", color: "var(--error-text)", border: "1px solid color-mix(in srgb,var(--error) 25%,transparent)" }}>
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="error">{error}</Alert>}
+
+      {/* Private-case toggle — the lawyer's own confidential matter. */}
+      <ChoiceCard checked={isPrivate} onChange={setIsPrivate} type="checkbox"
+        label={<span className="inline-flex items-center gap-1.5"><Lock size={14} aria-hidden />{t("Private case — visible only to me")}</span>}
+        description={t("Nobody else — not even directors — can see this case. The intake form (reporter / point of contact) is skipped since it's your own confidential matter.")} />
 
       {/* ─── 1. Court ────────────────────────────────────────────── */}
-      {/* Private-case toggle — the lawyer's own confidential matter. */}
-      <label className="flex items-start gap-2.5 cursor-pointer rounded-xl border px-3.5 py-2.5"
-        style={{ borderColor: isPrivate ? "var(--accent)" : "var(--border)", background: isPrivate ? "var(--accent-subtle)" : "var(--bg)" }}>
-        <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)}
-          className="mt-0.5 accent-(--accent) cursor-pointer" />
-        <span>
-          <p className="text-sm font-semibold text-(--text)">🔒 {t("Private case — visible only to me")}</p>
-          <p className="text-[12px] text-(--muted) mt-0.5">
-            {t("Nobody else — not even directors — can see this case. The intake form (reporter / point of contact) is skipped since it's your own confidential matter.")}
-          </p>
-        </span>
-      </label>
-
-      <Section title="1. Court" subtitle="Where the matter is registered.">
+      <FormSection id="court" n={1} title={t("Court")} subtitle={t("Where the matter is registered.")}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {COURT_TYPES.map(opt => {
-            const on = courtType === opt.value;
-            return (
-              <label key={opt.value}
-                className="flex items-start gap-2.5 cursor-pointer rounded-xl border px-3 py-2.5 transition-colors"
-                style={{ borderColor: on ? "var(--accent)" : "var(--border)", background: "var(--bg)" }}>
-                <input type="radio" name="courtType" checked={on}
-                  onChange={() => setCourtType(opt.value)} className="mt-0.5 accent-(--accent) cursor-pointer" />
-                <span>
-                  <p className="text-sm font-semibold text-(--text)">{opt.label}</p>
-                  <p className="text-[12px] text-(--muted) mt-0.5">{opt.description}</p>
-                </span>
-              </label>
-            );
-          })}
+          {COURT_TYPES.map(opt => (
+            <ChoiceCard key={opt.value} name="courtType" checked={courtType === opt.value} onChange={() => setCourtType(opt.value)}
+              label={t(opt.label)} description={opt.description} />
+          ))}
         </div>
 
         {courtType === "highcourt" && (
-          <Field label="Which High Court" required>
+          <Field label={t("Which High Court")} required>
             <Select value={highCourt} onChange={e => setHighCourt(e.target.value)} required>
-              <option value="" disabled>Select…</option>
+              <option value="" disabled>{t("Select…")}</option>
               {HIGH_COURTS.map(hc => <option key={hc} value={hc}>{hc}</option>)}
             </Select>
           </Field>
@@ -434,140 +442,138 @@ export default function CreateLitigationCaseForm() {
 
         {courtType === "district" && (
           <>
-            <Field label="State" required>
+            <Field label={t("State")} required>
               <Select value={state} onChange={e => { setState(e.target.value); setDistrictCourt(""); }} required>
-                <option value="" disabled>Select state…</option>
+                <option value="" disabled>{t("Select state…")}</option>
                 {INDIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
               </Select>
             </Field>
             {state && hasDistrictCourtList(state) && (
-              <Field label="District / Civil Court" required>
+              <Field label={t("District / Civil Court")} required>
                 <Select value={districtCourt} onChange={e => setDistrictCourt(e.target.value)} required>
-                  <option value="" disabled>Select…</option>
+                  <option value="" disabled>{t("Select…")}</option>
                   {DISTRICT_COURTS[state].map(dc => <option key={dc} value={dc}>{dc}</option>)}
                 </Select>
               </Field>
             )}
             {state && !hasDistrictCourtList(state) && (
-              <Field label="District / Civil Court" required hint="No curated list for this state — type the court name.">
+              <Field label={t("District / Civil Court")} required hint={t("No curated list for this state — type the court name.")}>
                 <Input value={districtOther} onChange={e => { setDistrictOther(e.target.value); setDistrictCourt("Other (specify)"); }}
-                  required placeholder="e.g. District Court, Cuttack" />
+                  required placeholder={t("e.g. District Court, Cuttack")} />
               </Field>
             )}
             {state && hasDistrictCourtList(state) && districtCourt === "Other (specify)" && (
-              <Field label="Court name" required>
+              <Field label={t("Court name")} required>
                 <Input value={districtOther} onChange={e => setDistrictOther(e.target.value)} required
-                  placeholder="Type the actual court name" />
+                  placeholder={t("Type the actual court name")} />
               </Field>
             )}
           </>
         )}
 
         {courtType === "other" && (
-          <Field label="Tribunal / Forum name" required
-            hint="e.g. National Green Tribunal, NCDRC, NCLT Mumbai, State Human Rights Commission">
+          <Field label={t("Tribunal / Forum name")} required
+            hint={t("e.g. National Green Tribunal, NCDRC, NCLT Mumbai, State Human Rights Commission")}>
             <Input value={otherCourtName} onChange={e => setOtherCourtName(e.target.value)} required
-              placeholder="Type the body's full name" />
+              placeholder={t("Type the body's full name")} />
           </Field>
         )}
-      </Section>
+      </FormSection>
 
       {/* ─── 2. Parties ──────────────────────────────────────────── */}
-      <Section title="2. Parties" subtitle="Petitioners & respondents — the case title is built from these.">
+      <FormSection id="parties" n={2} title={t("Parties")} subtitle={t("Petitioners & respondents — the case title is built from these.")}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <ChipInput label="Petitioner(s)" required values={petitioners} draft={petitionerDraft}
+          <ChipInput label={t("Petitioner(s)")} required values={petitioners} draft={petitionerDraft}
             onDraftChange={setPetitionerDraft}
             onCommit={() => commitChip("petitioners")}
             onRemove={(i) => setPetitioners(petitioners.filter((_, idx) => idx !== i))}
-            placeholder="Type a name and press Enter" />
-          <ChipInput label="Respondent(s)" required values={respondents} draft={respondentDraft}
+            placeholder={t("Type a name and press Enter")} />
+          <ChipInput label={t("Respondent(s)")} required values={respondents} draft={respondentDraft}
             onDraftChange={setRespondentDraft}
             onCommit={() => commitChip("respondents")}
             onRemove={(i) => setRespondents(respondents.filter((_, idx) => idx !== i))}
-            placeholder="Type a name and press Enter" />
+            placeholder={t("Type a name and press Enter")} />
         </div>
         {autoTitle && (
-          <div className="rounded-xl px-3 py-2.5" style={{ background: "var(--bg-secondary)" }}>
-            <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide">Auto-generated title</p>
+          <div className="rounded-[var(--radius-control)] px-3 py-2.5" style={{ background: "var(--bg-secondary)" }}>
+            <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide">{t("Auto-generated title")}</p>
             <p className="text-sm text-(--text) font-mono mt-0.5">{autoTitle}</p>
           </div>
         )}
-        <Field label="Custom case title (optional)" hint="Leave blank to use the auto-generated one above.">
+        <Field label={t("Custom case title (optional)")} hint={t("Leave blank to use the auto-generated one above.")}>
           <Input value={titleOverride} onChange={e => setTitleOverride(e.target.value)}
             placeholder={autoTitle || "e.g. Rishabh vs State of Bihar"} maxLength={200} />
         </Field>
-      </Section>
+      </FormSection>
 
       {/* ─── 3. Subject ──────────────────────────────────────────── */}
-      <Section title="3. Subject of the case" subtitle="Key angles the team agrees on early — keeps strategy crisp.">
+      <FormSection id="subject" n={3} title={t("Subject of the case")} subtitle={t("Key angles the team agrees on early — keeps strategy crisp.")}>
         <div className="grid grid-cols-1 gap-3">
-          <Field label="Subject of the court" hint="What the court is hearing — the opposing stand and any orders so far.">
+          <Field label={t("Subject of the court")} hint={t("What the court is hearing — the opposing stand and any orders so far.")}>
             <Textarea rows={2} value={subjectCourtThey} onChange={e => setSubjectCourtThey(e.target.value)}
-              placeholder="State argues petitioner has no locus; matter already heard by HC…" />
+              placeholder={t("State argues petitioner has no locus; matter already heard by HC…")} />
           </Field>
-          <Field label="Our points" hint="Our reading + the arguments we'll make.">
+          <Field label={t("Our points")} hint={t("Our reading + the arguments we'll make.")}>
             <Textarea rows={2} value={subjectOurPoints} onChange={e => setSubjectOurPoints(e.target.value)}
-              placeholder="Locus is established by Art. 32; HC ruling didn't address compensation question…" />
+              placeholder={t("Locus is established by Art. 32; HC ruling didn't address compensation question…")} />
           </Field>
-          <Field label="District (where filed)" hint="The district this case belongs to — used to filter cases by place.">
+          <Field label={t("District (where filed)")} hint={t("The district this case belongs to — used to filter cases by place.")}>
             <Input value={district} onChange={e => setDistrict(e.target.value)}
               placeholder="Katihar / Purnia / Patna / Malda…" />
           </Field>
-          <Field label="e-Courts / SC services link (optional)">
+          <Field label={t("e-Courts / SC services link (optional)")}>
             <Input value={eCourtLink} onChange={e => setECourtLink(e.target.value)}
               placeholder="https://services.ecourts.gov.in/…" type="url" />
           </Field>
         </div>
-      </Section>
+      </FormSection>
 
-      {/* ─── Reporter (mandatory) ─────────────────────────────────── */}
-      {!isPrivate && (
-      <Section title="Reporter" subtitle="Who reported this matter — required on every case." required>
+      {/* ─── 4. Contacts: reporter + point of contact + project ──── */}
+      <FormSection id="contacts" n={4} title={t("Contacts & project")}
+        subtitle={isPrivate ? t("Private case — reporter and point of contact are skipped.") : t("Who reported this matter and who we call about it — required on every case.")}>
+        {!isPrivate && (
+          <>
+            <p className="text-xs font-semibold uppercase tracking-wide text-(--muted)">{t("Reporter")} <span style={{ color: "var(--error)" }}>*</span></p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={t("Reporter name")} required>
+                <Input value={reporterName} onChange={e => setReporterName(e.target.value)} placeholder={t("Full name")} />
+              </Field>
+              <Field label={t("Reporter mobile")} required>
+                <Input value={reporterPhone} onChange={e => setReporterPhone(e.target.value)} placeholder={t("10-digit mobile")} type="tel" inputMode="tel" />
+              </Field>
+            </div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-(--muted) pt-2">{t("Point of contact")} <span style={{ color: "var(--error)" }}>*</span></p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={t("Contact name")} required>
+                <Input value={pocName} onChange={e => setPocName(e.target.value)} placeholder={t("Full name")} />
+              </Field>
+              <Field label={t("Contact phone")} required>
+                <Input value={pocPhone} onChange={e => setPocPhone(e.target.value)} placeholder={t("10-digit mobile")} type="tel" inputMode="tel" />
+              </Field>
+              <div className="sm:col-span-2">
+                <Field label={t("Contact address")}>
+                  <Textarea rows={2} value={pocAddress} onChange={e => setPocAddress(e.target.value)}
+                    placeholder={t("Village / town, police station, district")} />
+                </Field>
+              </div>
+            </div>
+          </>
+        )}
+        <p className="text-xs font-semibold uppercase tracking-wide text-(--muted) pt-2">{t("Project")}</p>
+        <p className="text-xs text-(--muted) -mt-2">{t("Which programme / grant is this case taken under (e.g. GBV — Gender Based Violence, Fellowship)? Keeps each project's cases and finances separate.")}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Reporter name" required>
-            <Input value={reporterName} onChange={e => setReporterName(e.target.value)} placeholder="Full name" />
-          </Field>
-          <Field label="Reporter mobile" required>
-            <Input value={reporterPhone} onChange={e => setReporterPhone(e.target.value)} placeholder="10-digit mobile" type="tel" />
-          </Field>
-        </div>
-      </Section>
-      )}
-
-      {/* ─── Point of contact ─────────────────────────────────────── */}
-      {!isPrivate && (
-      <Section title="Point of contact" subtitle="Who we call about this case — the litigant, a relative, or a paralegal." required>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Contact name" required>
-            <Input value={pocName} onChange={e => setPocName(e.target.value)} placeholder="Full name" />
-          </Field>
-          <Field label="Contact phone" required>
-            <Input value={pocPhone} onChange={e => setPocPhone(e.target.value)} placeholder="10-digit mobile" type="tel" />
-          </Field>
-          <div className="sm:col-span-2">
-            <Field label="Contact address">
-              <Textarea rows={2} value={pocAddress} onChange={e => setPocAddress(e.target.value)}
-                placeholder="Village / town, police station, district" />
-            </Field>
-          </div>
-        </div>
-      </Section>
-      )}
-
-      <Section title="Project" subtitle="Which programme / grant is this case taken under (e.g. GBV — Gender Based Violence, Fellowship)? Keeps each project's cases and finances separate.">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Project">
+          <Field label={t("Project")}>
             <Select value={projectId} onChange={e => { setProjectId(e.target.value); setProjectPhase(""); }}>
-              <option value="">Not linked to a project</option>
+              <option value="">{t("Not linked to a project")}</option>
               {projects.map(pr => (
                 <option key={pr._id} value={pr._id}>{pr.code ? `${pr.code} — ` : ""}{pr.name}</option>
               ))}
             </Select>
           </Field>
           {(projects.find(pr => pr._id === projectId)?.phases?.length ?? 0) > 0 && (
-            <Field label="Funding phase">
+            <Field label={t("Funding phase")}>
               <Select value={projectPhase} onChange={e => setProjectPhase(e.target.value)}>
-                <option value="">Choose phase…</option>
+                <option value="">{t("Choose phase…")}</option>
                 {(projects.find(pr => pr._id === projectId)?.phases ?? []).map(ph => (
                   <option key={ph.name} value={ph.name}>{ph.name}</option>
                 ))}
@@ -575,273 +581,250 @@ export default function CreateLitigationCaseForm() {
             </Field>
           )}
         </div>
-      </Section>
+      </FormSection>
 
-      <Section title="4. Type of case" subtitle="Case types shown match the court selected above (eCourts catalog). Picks which workflow graph drives the case page.">
-        <Select value={caseType} onChange={e => setCaseType(e.target.value)} required>
-          <option value="" disabled>Choose a case type…</option>
-          {/* Cascaded list for Supreme / High Court / District — grouped by flow. */}
-          {typesByFlow.map(g => (
-            <optgroup key={g.flow} label={FLOW_LABELS[g.flow]}>
-              {g.types.map(t => (
-                <option key={typeValue(t)} value={typeValue(t)}>
-                  {t.code ? `${t.code} — ${t.name}` : t.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-          {/* Fallback grouped catalog for "Other" courts (tribunals etc.). */}
-          {availableTypes.length === 0 && CASE_TYPES.map(g => (
-            <optgroup key={g.group} label={g.group}>
-              {g.types.map(t => (
-                <option key={t.code + g.group} value={t.code}>{t.code} — {t.name}</option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
-      </Section>
+      {/* ─── 5. Type + numbering ─────────────────────────────────── */}
+      <FormSection id="type" n={5} title={t("Type of case & number")}
+        subtitle={t("Case types shown match the court selected above (eCourts catalog). Picks which workflow graph drives the case page.")}>
+        <Field label={t("Type of case")} required>
+          <Select value={caseType} onChange={e => setCaseType(e.target.value)} required>
+            <option value="" disabled>{t("Choose a case type…")}</option>
+            {/* Cascaded list for Supreme / High Court / District — grouped by flow. */}
+            {typesByFlow.map(g => (
+              <optgroup key={g.flow} label={t(FLOW_LABELS[g.flow])}>
+                {g.types.map(ct => (
+                  <option key={typeValue(ct)} value={typeValue(ct)}>
+                    {ct.code ? `${ct.code} — ${ct.name}` : ct.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {/* Fallback grouped catalog for "Other" courts (tribunals etc.). */}
+            {availableTypes.length === 0 && CASE_TYPES.map(g => (
+              <optgroup key={g.group} label={g.group}>
+                {g.types.map(ct => (
+                  <option key={ct.code + g.group} value={ct.code}>{ct.code} — {ct.name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </Select>
+        </Field>
 
-      {/* ─── 5. Numbering ────────────────────────────────────────── */}
-      <Section title="5. Case number" subtitle={CASE_NUMBER_HINTS[courtType]}>
-        <div className="flex items-center gap-3 text-sm">
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input type="radio" checked={hasNumber} onChange={() => setHasNumber(true)} className="accent-(--accent)" />
-            <span className="text-(--text)">Number assigned</span>
-          </label>
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input type="radio" checked={!hasNumber} onChange={() => setHasNumber(false)} className="accent-(--accent)" />
-            <span className="text-(--text)">Filing in progress</span>
-          </label>
+        <div className="pt-2">
+          <p className="text-sm font-semibold text-(--text)">{t("Case number")}</p>
+          <p className="text-xs text-(--muted) mt-0.5">{CASE_NUMBER_HINTS[courtType]}</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <ChoiceCard name="hasNumber" checked={hasNumber} onChange={() => setHasNumber(true)} label={t("Number assigned")} description={t("The court has already registered this matter.")} />
+          <ChoiceCard name="hasNumber" checked={!hasNumber} onChange={() => setHasNumber(false)} label={t("Filing in progress")} description={t("Still being drafted, filed or scrutinised by the registry.")} />
         </div>
 
         {hasNumber ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Court Case / Registration No." required>
+            <Field label={t("Court Case / Registration No.")} required>
               <Input value={courtCaseNumber} onChange={e => setCourtCaseNumber(e.target.value)} required
                 placeholder="GR 456/2026 · WP(C) 1234/2026" maxLength={120} />
             </Field>
-            <Field label="FIR No. / Complaint Case No." hint="If a criminal trial — leave blank for HC writs / civil suits.">
+            <Field label={t("FIR No. / Complaint Case No.")} hint={t("If a criminal trial — leave blank for HC writs / civil suits.")}>
               <Input value={firNumber} onChange={e => setFirNumber(e.target.value)}
                 placeholder="123/2026" maxLength={120} />
             </Field>
-            <Field label="Police Station">
+            <Field label={t("Police Station")}>
               <Input value={policeStation} onChange={e => setPoliceStation(e.target.value)}
-                placeholder="Khajanchi Hat PS" maxLength={200} />
+                placeholder={t("Khajanchi Hat PS")} maxLength={200} />
             </Field>
-            <Field label="Relevant Sections">
+            <Field label={t("Relevant Sections")}>
               <Input value={relevantSections} onChange={e => setRelevantSections(e.target.value)}
                 placeholder="BNS 64, 351 r/w POCSO §6" maxLength={300} />
             </Field>
           </div>
         ) : (
-          <div className="space-y-3">
-            <Field label="Filing status" required>
+          <div className="space-y-4">
+            <Field label={t("Filing status")} required>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {FILING_STATUSES.map(opt => {
-                  const on = filingStatus === opt.value;
-                  return (
-                    <label key={opt.value} className="flex items-start gap-2 cursor-pointer rounded-xl border px-3 py-2"
-                      style={{ borderColor: on ? "var(--accent)" : "var(--border)", background: "var(--bg)" }}>
-                      <input type="radio" name="filingStatus" checked={on}
-                        onChange={() => setFilingStatus(opt.value)} className="mt-0.5 accent-(--accent)" />
-                      <span>
-                        <p className="text-xs font-semibold text-(--text)">{opt.label}</p>
-                        <p className="text-[11px] text-(--muted) mt-0.5">{opt.description}</p>
-                      </span>
-                    </label>
-                  );
-                })}
+                {FILING_STATUSES.map(opt => (
+                  <ChoiceCard key={opt.value} name="filingStatus" compact checked={filingStatus === opt.value}
+                    onChange={() => setFilingStatus(opt.value)} label={t(opt.label)} description={opt.description} />
+                ))}
               </div>
             </Field>
-            <Field label="Reporting / scrutiny status" required hint="Stamp report from the registry.">
+            <Field label={t("Reporting / scrutiny status")} required hint={t("Stamp report from the registry.")}>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {REPORTING_STATUSES.map(opt => {
-                  const on = reportingStatus === opt.value;
-                  return (
-                    <label key={opt.value} className="flex items-start gap-2 cursor-pointer rounded-xl border px-3 py-2"
-                      style={{ borderColor: on ? "var(--accent)" : "var(--border)", background: "var(--bg)" }}>
-                      <input type="radio" name="reportingStatus" checked={on}
-                        onChange={() => setReportingStatus(opt.value)} className="mt-0.5 accent-(--accent)" />
-                      <span>
-                        <p className="text-xs font-semibold text-(--text)">{opt.label}</p>
-                        <p className="text-[11px] text-(--muted) mt-0.5">{opt.description}</p>
-                      </span>
-                    </label>
-                  );
-                })}
+                {REPORTING_STATUSES.map(opt => (
+                  <ChoiceCard key={opt.value} name="reportingStatus" compact checked={reportingStatus === opt.value}
+                    onChange={() => setReportingStatus(opt.value)} label={t(opt.label)} description={opt.description} />
+                ))}
               </div>
             </Field>
             {reportingStatus === "conflict" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl p-3 border"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--radius-card)] p-3 border"
                 style={{ background: "var(--warning-bg)", borderColor: "color-mix(in srgb, var(--warning) 35%, transparent)" }}>
-                <Field label="Defect note" required>
+                <Field label={t("Defect note")} required>
                   <Input value={defectNote} onChange={e => setDefectNote(e.target.value)} required
-                    placeholder="e.g. Court fee insufficient — short by ₹200" />
+                    placeholder={t("e.g. Court fee insufficient — short by ₹200")} />
                 </Field>
-                <Field label="Last date to cure" required>
+                <Field label={t("Last date to cure")} required>
                   <Input type="date" value={defectDeadline} onChange={e => setDefectDeadline(e.target.value)} required />
                 </Field>
                 <p className="sm:col-span-2 text-[12px]" style={{ color: "var(--warning-text)" }}>
-                  We&apos;ll surface a banner on the dashboard 3 days before this date.
+                  {t("We'll surface a banner on the dashboard 3 days before this date.")}
                 </p>
               </div>
             )}
           </div>
         )}
-      </Section>
+      </FormSection>
 
       {/* ─── 6. Status ──────────────────────────────────────────── */}
-      <Section title="6. Case status" subtitle="What state the matter is in right now.">
+      <FormSection id="status" n={6} title={t("Case status")} subtitle={t("What state the matter is in right now.")}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {LITIGATION_STATUSES.map(opt => {
-            const on = caseStatus === opt.value;
-            return (
-              <label key={opt.value} className="flex items-start gap-2 cursor-pointer rounded-xl border px-3 py-2"
-                style={{ borderColor: on ? "var(--accent)" : "var(--border)", background: "var(--bg)" }}>
-                <input type="radio" name="caseStatus" checked={on}
-                  onChange={() => setCaseStatus(opt.value)} className="mt-0.5 accent-(--accent)" />
-                <span>
-                  <p className="text-xs font-semibold text-(--text)">{opt.label}</p>
-                  <p className="text-[11px] text-(--muted) mt-0.5">{opt.description}</p>
-                </span>
-              </label>
-            );
-          })}
+          {LITIGATION_STATUSES.map(opt => (
+            <ChoiceCard key={opt.value} name="caseStatus" compact checked={caseStatus === opt.value}
+              onChange={() => setCaseStatus(opt.value)} label={t(opt.label)} description={opt.description} />
+          ))}
         </div>
-      </Section>
+      </FormSection>
 
-      {/* ─── 7. Community member ────────────────────────────────── */}
-      <Section title={t("7. Victim / Client")} subtitle={t("Whose case is this? Optional — you can link the beneficiary later.")}>
+      {/* ─── 7. Community member + share ────────────────────────── */}
+      <FormSection id="people" n={7} title={t("Victim / Client & team")} subtitle={t("Whose case is this? Optional — you can link the beneficiary later.")}>
         {community ? (
-          <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border"
-            style={{ background: "var(--bg)", borderColor: "var(--accent)" }}>
-            <div>
-              <p className="text-sm font-medium text-(--text)">{community.name}</p>
-              <p className="text-xs text-(--muted)">{community.email}{community.phone ? ` · ${community.phone}` : ""}</p>
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[var(--radius-control)] border"
+            style={{ background: "var(--accent-subtle)", borderColor: "var(--accent-muted)" }}>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-(--text) truncate">{community.name}</p>
+              <p className="text-xs text-(--muted) truncate">{community.email}{community.phone ? ` · ${community.phone}` : ""}</p>
             </div>
-            <button type="button" onClick={() => { setCommunity(null); setCommunityQuery(""); }}
-              className="text-xs hover:underline" style={{ color: "var(--error)" }}>Change</button>
+            <Button variant="link" size="sm" onClick={() => { setCommunity(null); setCommunityQuery(""); }}>{t("Change")}</Button>
           </div>
         ) : (
           <div className="relative">
-            <Input value={communityQuery} onChange={e => setCommunityQuery(e.target.value)}
-              placeholder="Search by name or email…" />
-            {communitySearching && <p className="text-[12px] text-(--muted) mt-1">Searching…</p>}
+            <Input value={communityQuery} onChange={e => setCommunityQuery(e.target.value)} autoComplete="off"
+              leftIcon={communitySearching ? <Spinner size={14} /> : <Search size={14} aria-hidden />}
+              placeholder={t("Search by name or email…")} />
             {communityResults.length > 0 && (
-              <div className="absolute z-10 mt-1 w-full rounded-xl border shadow-lg overflow-hidden"
-                style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
+              <SearchResults>
                 {communityResults.map(u => (
-                  <button key={u._id} type="button"
+                  <ResultButton key={u._id} title={u.name} meta={`${u.email}${u.phone ? ` · ${u.phone}` : ""}`}
                     onClick={() => {
                       setCommunity(u); setCommunityQuery(""); setCommunityResults([]);
                       setReporterName(p => p || u.name);
                       setReporterPhone(p => p || (u.phone ?? ""));
                       setPocName(p => p || u.name);
                       setPocPhone(p => p || (u.phone ?? ""));
-                    }}
-                    className="w-full text-left px-4 py-3 text-sm hover:bg-(--bg-secondary)"
-                    style={{ borderBottom: "1px solid var(--border)" }}>
-                    <p className="font-medium text-(--text)">{u.name}</p>
-                    <p className="text-xs text-(--muted)">{u.email}{u.phone ? ` · ${u.phone}` : ""}</p>
-                  </button>
+                    }} />
                 ))}
-              </div>
+              </SearchResults>
             )}
             {communityQuery.length >= 2 && !communitySearching && communityResults.length === 0 && (
-              <p className="text-[12px] text-(--muted) mt-1">No victims/clients match &ldquo;{communityQuery}&rdquo;.</p>
+              <p className="text-[12px] text-(--muted) mt-1">{t("No victims/clients match")} &ldquo;{communityQuery}&rdquo;.</p>
             )}
           </div>
         )}
-      </Section>
 
-      {/* ─── 8. Share with other lawyers ────────────────────────── */}
-      <Section title="8. Share with other litigation members"
-        subtitle="They'll see this case as theirs. You stay the lead.">
-        {shareWith.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {shareWith.map(l => (
-              <span key={l._id}
-                className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full"
-                style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent)" }}>
-                {l.name}
-                <button type="button" onClick={() => setShareWith(shareWith.filter(s => s._id !== l._id))}
-                  className="hover:underline">×</button>
-              </span>
-            ))}
-          </div>
-        )}
-        <div className="relative">
-          <Input value={lawyerQuery} onChange={e => setLawyerQuery(e.target.value)}
-            placeholder="Search lawyer by name or email…" />
-          {lawyerSearching && <p className="text-[12px] text-(--muted) mt-1">Searching…</p>}
-          {lawyerResults.length > 0 && (
-            <div className="absolute z-10 mt-1 w-full rounded-xl border shadow-lg overflow-hidden"
-              style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-              {lawyerResults.map(u => (
-                <button key={u._id} type="button"
-                  onClick={() => { setShareWith([...shareWith, u]); setLawyerQuery(""); setLawyerResults([]); }}
-                  className="w-full text-left px-4 py-3 text-sm hover:bg-(--bg-secondary)"
-                  style={{ borderBottom: "1px solid var(--border)" }}>
-                  <p className="font-medium text-(--text)">{u.name}</p>
-                  <p className="text-xs text-(--muted)">{u.email}</p>
-                </button>
+        <div className="pt-3 border-t border-(--border)">
+          <p className="text-sm font-semibold text-(--text)">{t("Share with other litigation members")}</p>
+          <p className="text-xs text-(--muted) mt-0.5 mb-2">{t("They'll see this case as theirs. You stay the lead.")}</p>
+          {shareWith.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-2">
+              {shareWith.map(l => (
+                <span key={l._id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full"
+                  style={{ background: "var(--accent-subtle)", color: "var(--accent)" }}>
+                  {l.name}
+                  <button type="button" onClick={() => setShareWith(shareWith.filter(s => s._id !== l._id))}
+                    className="hover:underline" aria-label={`${t("Remove")} ${l.name}`}>×</button>
+                </span>
               ))}
             </div>
           )}
+          <div className="relative">
+            <Input value={lawyerQuery} onChange={e => setLawyerQuery(e.target.value)} autoComplete="off"
+              leftIcon={lawyerSearching ? <Spinner size={14} /> : <Search size={14} aria-hidden />}
+              placeholder={t("Search lawyer by name or email…")} />
+            {lawyerResults.length > 0 && (
+              <SearchResults>
+                {lawyerResults.map(u => (
+                  <ResultButton key={u._id} title={u.name} meta={u.email}
+                    onClick={() => { setShareWith([...shareWith, u]); setLawyerQuery(""); setLawyerResults([]); }} />
+                ))}
+              </SearchResults>
+            )}
+          </div>
         </div>
-      </Section>
+      </FormSection>
 
-      <button type="submit" disabled={submitting}
-        className="w-full py-3 rounded-xl text-sm font-bold transition-opacity hover:opacity-90 disabled:opacity-60"
-        style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-        {submitting ? t("Creating…") : t("Create case")}
-      </button>
+      <div className={defaultOpen ? "pt-1" : "sticky bottom-0 -mx-4 sm:-mx-5 px-4 sm:px-5 py-3 border-t border-(--border) bg-(--surface)"}>
+        <Button type="submit" full size="lg" loading={submitting}>{t("Create case")}</Button>
+      </div>
     </form>
+  );
+
+  if (defaultOpen) {
+    return <Card padding="lg">{body}</Card>;
+  }
+
+  return (
+    <>
+      <Button onClick={() => setOpen(true)} leftIcon={<Plus size={16} aria-hidden />}>{t("Add new case")}</Button>
+      <Drawer open={open} onClose={() => setOpen(false)} side="right" widthClass="max-w-2xl" title={t("Add new case")}>
+        <div className="px-4 sm:px-5 pb-2">
+          <div className="flex items-center justify-between gap-3 py-2">
+            <p className="text-xs text-(--muted)">{t("Fill what you have. Anything not yet known can be added later from the case page.")}</p>
+            <Button variant="link" size="sm" onClick={clearForm}>{t("Clear form")}</Button>
+          </div>
+          {body}
+        </div>
+      </Drawer>
+    </>
   );
 }
 
-/* ── Local UI primitives — kept in-file so we don't leak yet another shared
-   atom into components/ui. They mirror the existing Field/Input/Textarea/
-   Select look without re-routing through that import. */
-function Section({ title, subtitle, children, required }: { title: string; subtitle?: string; required?: boolean; children: React.ReactNode }) {
+/* ── Local layout helpers ───────────────────────────────────────────────── */
+function FormSection({ id, n, title, subtitle, children }: { id: string; n: number; title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <section className="space-y-3">
-      <div>
-        <h3 className="text-sm font-bold text-(--text)">
-          {title}
-          {required && <span className="ml-1" style={{ color: "var(--error)" }}>*</span>}
-        </h3>
-        {subtitle && <p className="text-[12px] text-(--muted) mt-0.5">{subtitle}</p>}
+    <section id={`lit-${id}`} className="space-y-3 scroll-mt-20">
+      <div className="flex items-start gap-3">
+        <span className="w-7 h-7 rounded-full bg-(--accent-subtle) text-(--accent) text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{n}</span>
+        <div>
+          <h3 className="text-base font-bold text-(--text) leading-tight">{title}</h3>
+          {subtitle && <p className="text-xs text-(--muted) mt-0.5">{subtitle}</p>}
+        </div>
       </div>
-      {children}
+      <div className="space-y-3 sm:pl-10">{children}</div>
     </section>
   );
 }
 
-function Field({ label, hint, required, children }: { label: string; hint?: string; required?: boolean; children: React.ReactNode }) {
+/** Radio / checkbox rendered as a selectable card. */
+function ChoiceCard({ checked, onChange, name, label, description, type = "radio", compact }: {
+  checked: boolean; onChange: (v: boolean) => void; name?: string; label: ReactNode; description?: string; type?: "radio" | "checkbox"; compact?: boolean;
+}) {
   return (
-    <div>
-      <label className="block text-xs font-semibold text-(--text) mb-1">
-        {label}
-        {required && <span className="ml-1" style={{ color: "var(--error)" }}>*</span>}
-      </label>
-      {children}
-      {hint && <p className="text-[12px] text-(--muted) mt-1">{hint}</p>}
-    </div>
+    <label className={`flex items-start gap-2.5 cursor-pointer rounded-[var(--radius-control)] border transition-colors ${compact ? "px-3 py-2" : "px-3.5 py-2.5"}`}
+      style={{ borderColor: checked ? "var(--accent)" : "var(--border)", background: checked ? "var(--accent-subtle)" : "var(--bg)" }}>
+      <input type={type} name={name} checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 accent-(--accent) cursor-pointer" />
+      <span className="min-w-0">
+        <span className={`block font-semibold text-(--text) ${compact ? "text-xs" : "text-sm"}`}>{label}</span>
+        {description && <span className={`block text-(--muted) mt-0.5 ${compact ? "text-[11px]" : "text-[12px]"}`}>{description}</span>}
+      </span>
+    </label>
   );
 }
 
-const INPUT_BASE = "w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none";
-const INPUT_STYLE = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" } as const;
-
-function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`${INPUT_BASE} ${props.className ?? ""}`.trim()} style={{ ...INPUT_STYLE, ...props.style }} />;
+function SearchResults({ children }: { children: ReactNode }) {
+  return (
+    <div className="absolute z-10 mt-1 w-full rounded-[var(--radius-control)] border border-(--border) bg-(--surface) overflow-hidden" style={{ boxShadow: "var(--shadow-lg)" }}>
+      {children}
+    </div>
+  );
 }
-function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={`${INPUT_BASE} resize-y ${props.className ?? ""}`.trim()} style={{ ...INPUT_STYLE, ...props.style }} />;
-}
-function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`${INPUT_BASE} cursor-pointer ${props.className ?? ""}`.trim()} style={{ ...INPUT_STYLE, ...props.style }} />;
+function ResultButton({ title, meta, onClick }: { title: string; meta: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="w-full text-left px-4 py-2.5 text-sm hover:bg-(--bg-secondary) border-b border-(--border) last:border-b-0 transition-colors">
+      <p className="font-medium text-(--text)">{title}</p>
+      <p className="text-xs text-(--muted)">{meta}</p>
+    </button>
+  );
 }
 
 function ChipInput({ label, required, values, draft, onDraftChange, onCommit, onRemove, placeholder }: {
@@ -857,9 +840,9 @@ function ChipInput({ label, required, values, draft, onDraftChange, onCommit, on
         <div className="flex flex-wrap gap-1.5 mb-2">
           {values.map((v, i) => (
             <span key={i} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full"
-              style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent)" }}>
+              style={{ background: "var(--accent-subtle)", color: "var(--accent)" }}>
               {v}
-              <button type="button" onClick={() => onRemove(i)} className="hover:underline">×</button>
+              <button type="button" onClick={() => onRemove(i)} className="hover:underline" aria-label={`Remove ${v}`}>×</button>
             </span>
           ))}
         </div>

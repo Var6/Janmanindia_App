@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { SkeletonPage } from "@/components/ui/Skeleton";
 import { getSessionFromCookies } from "@/lib/auth";
 import CaseDetailPage from "@/components/shared/CaseDetailPage";
 import { getServerT } from "@/lib/i18n-server";
@@ -15,14 +17,17 @@ export default async function SWCaseDetailPage({
 
   const { caseId } = await params;
 
+  // useSearchParams (tab routing) needs a Suspense boundary above the client page.
   return (
-    <CaseDetailPage
-      caseId={caseId}
-      canEdit={false}
-      canManageCarePlan={true}
-      backHref="/socialworker/cases"
-      backLabel={t("Cases")}
-      dashboardHref="/socialworker"
-    />
+    <Suspense fallback={<SkeletonPage />}>
+      <CaseDetailPage
+        caseId={caseId}
+        canEdit={false}
+        canManageCarePlan={true}
+        backHref="/socialworker/cases"
+        backLabel={t("Cases")}
+        dashboardHref="/socialworker"
+      />
+    </Suspense>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useT } from "@/components/i18n/LanguageProvider";
+import { useToast } from "@/components/ui/ToastProvider";
 
 // ── Constants ──────────────────────────────────────────────────────────────
 // Layout is now centred: the SVG sits in the middle of the row, with
@@ -84,18 +85,18 @@ function ePath(e: GEdge): string {
 
 // ── Color helpers (returns raw values SVG can use) ──────────────────────────
 function dotFill(s: St): string {
-  if (s === "done")   return "#22c55e";
-  if (s === "active") return "#6366f1";
+  if (s === "done")   return "var(--success)";
+  if (s === "active") return "var(--accent)";
   return "none";
 }
 function dotStroke(s: St): string {
-  if (s === "pending") return "#9ca3af";
+  if (s === "pending") return "var(--muted-2)";
   return "none";
 }
 function edgeStroke(s: St): string {
-  if (s === "done")   return "#22c55e";
-  if (s === "active") return "#6366f1";
-  return "#d1d5db";
+  if (s === "done")   return "var(--success)";
+  if (s === "active") return "var(--accent)";
+  return "var(--muted-2)";
 }
 
 // ── Status cursor ───────────────────────────────────────────────────────────
@@ -554,12 +555,12 @@ function GraphSvg({ nodes, edges, totalRows }: { nodes: GNode[]; edges: GEdge[];
             {n.status === "done" && (
               <polyline
                 points={`${x-3},${y} ${x-0.5},${y+3} ${x+4},${y-3}`}
-                stroke="white" strokeWidth={1.8} fill="none" strokeLinecap="round" strokeLinejoin="round"
+                stroke="var(--surface)" strokeWidth={1.8} fill="none" strokeLinecap="round" strokeLinejoin="round"
               />
             )}
             {/* Active pulse ring */}
             {n.status === "active" && (
-              <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#6366f1" strokeWidth={1} opacity={0.35} />
+              <circle cx={x} cy={y} r={r + 4} fill="none" stroke="var(--accent)" strokeWidth={1} opacity={0.35} />
             )}
           </g>
         );
@@ -607,7 +608,7 @@ function GraphLabels({ nodes, side, canEdit, onStageClick, busyNodeId }: LabelPr
             <div className={`flex items-center gap-2 flex-wrap ${isAlt ? "justify-end" : ""}`}>
               <span className="text-sm font-semibold leading-tight"
                 style={{
-                  color: n.status === "done"   ? "var(--success-text, #166534)" :
+                  color: n.status === "done"   ? "var(--success-text)" :
                          n.status === "active" ? "var(--accent)" :
                                                  "var(--muted)",
                 }}>
@@ -615,13 +616,13 @@ function GraphLabels({ nodes, side, canEdit, onStageClick, busyNodeId }: LabelPr
               </span>
               {isBranch && (
                 <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full"
-                  style={{ background: "color-mix(in srgb, var(--warning) 15%, transparent)", color: "var(--warning, #92400e)" }}>
+                  style={{ background: "color-mix(in srgb, var(--warning) 15%, transparent)", color: "var(--warning-text)" }}>
                   {t("alt path")}
                 </span>
               )}
               {n.terminal && n.status === "done" && (
                 <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full"
-                  style={{ background: "color-mix(in srgb, var(--success) 15%, transparent)", color: "#166534" }}>
+                  style={{ background: "color-mix(in srgb, var(--success) 15%, transparent)", color: "var(--success-text)" }}>
                   {t("closed")}
                 </span>
               )}
@@ -713,9 +714,9 @@ function GraphLabels({ nodes, side, canEdit, onStageClick, busyNodeId }: LabelPr
 function Legend() {
   const t = useT();
   const items = [
-    { color: "#22c55e", label: t("Completed"),   fill: true  },
-    { color: "#6366f1", label: t("Current step"), fill: true  },
-    { color: "#9ca3af", label: t("Pending"),      fill: false },
+    { color: "var(--success)", label: t("Completed"),   fill: true  },
+    { color: "var(--accent)",  label: t("Current step"), fill: true  },
+    { color: "var(--muted-2)", label: t("Pending"),      fill: false },
   ];
   return (
     <div className="flex items-center gap-4 flex-wrap px-1 pb-1">
@@ -733,7 +734,7 @@ function Legend() {
         </div>
       ))}
       <div className="flex items-center gap-1.5">
-        <svg width={20} height={6}><line x1={0} y1={3} x2={20} y2={3} stroke="#9ca3af" strokeWidth={1.5} strokeDasharray="4 3" /></svg>
+        <svg width={20} height={6}><line x1={0} y1={3} x2={20} y2={3} stroke="var(--muted-2)" strokeWidth={1.5} strokeDasharray="4 3" /></svg>
         <span className="text-xs" style={{ color: "var(--muted)" }}>{t("Alt branch")}</span>
       </div>
     </div>
@@ -780,6 +781,7 @@ interface Props {
 
 export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtPath, firFiled, bailMatter, createdAt, canEdit, caseId, onChanged, pinnedNotes, stageMarks, courtType }: Props) {
   const t = useT();
+  const { toast } = useToast();
   let nodes: GNode[] = [];
   let edges: GEdge[] = [];
   const [busyNodeId, setBusyNodeId] = useState<string | null>(null);
@@ -877,7 +879,7 @@ export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtP
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        alert((d as { error?: string }).error ?? t("Failed to update stage."));
+        toast((d as { error?: string }).error ?? t("Failed to update stage."), "error");
         return;
       }
       await onChanged?.();
@@ -894,7 +896,7 @@ export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtP
   const total   = nodes.filter(n => n.id !== "acquit" && n.id !== "convict").length; // exclude alt-verdict nodes from count
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
 
       {/* Header */}
@@ -920,7 +922,7 @@ export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtP
         {/* Mini progress bar */}
         <div className="flex-1 max-w-32 h-1.5 rounded-full" style={{ background: "var(--border)" }}>
           <div className="h-full rounded-full transition-all"
-            style={{ width: `${(done / Math.max(total, 1)) * 100}%`, background: "#22c55e" }} />
+            style={{ width: `${(done / Math.max(total, 1)) * 100}%`, background: "var(--success)" }} />
         </div>
       </div>
 
@@ -928,7 +930,7 @@ export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtP
           takes the available width; pinned cheatcode notes float in a
           column on the right inside the same card so the team's
           must-know facts stay visible alongside the workflow. */}
-      <div className="px-4 py-4 flex gap-4 items-start">
+      <div className="px-3 sm:px-4 py-4 flex flex-col md:flex-row gap-4 items-stretch md:items-start">
         <div className="flex-1 min-w-0">
           <Legend />
           <div style={{ position: "relative", height: totalH, display: "flex", alignItems: "stretch", marginTop: 8 }}>
@@ -951,7 +953,7 @@ export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtP
         </div>
 
         {pinnedNotes && pinnedNotes.length > 0 && (
-          <aside className="shrink-0 w-56 space-y-2">
+          <aside className="shrink-0 w-full md:w-56 space-y-2">
             <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
               📌 {t("Pinned notes")}
             </p>
@@ -959,14 +961,14 @@ export default function CaseWorkflowGraph({ path, flow, criminalPath, highCourtP
               <div key={n._id}
                 className="relative px-3 py-2 rounded-md text-xs leading-snug shadow-sm"
                 style={{
-                  background: "#fef9c3",
-                  color: "#713f12",
-                  border: "1px solid #fde047",
+                  background: "color-mix(in srgb, var(--warning) 14%, var(--surface))",
+                  color: "var(--warning-text)",
+                  border: "1px solid color-mix(in srgb, var(--warning) 40%, transparent)",
                   transform: `rotate(${i % 2 === 0 ? "-0.6" : "0.6"}deg)`,
                 }}>
                 <p className="whitespace-pre-line">{n.text}</p>
                 {n.byName && (
-                  <p className="mt-1 text-[11px] italic" style={{ color: "#a16207" }}>— {n.byName}</p>
+                  <p className="mt-1 text-[11px] italic" style={{ color: "var(--warning-text)", opacity: 0.85 }}>— {n.byName}</p>
                 )}
               </div>
             ))}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useT } from "@/components/i18n/LanguageProvider";
+import EmptyState from "@/components/ui/EmptyState";
+import { History } from "lucide-react";
 
 interface Entry {
   _id?: string;
@@ -21,12 +23,12 @@ interface Props {
 export default function CaseAuditLog({ entries }: Props) {
   const t = useT();
   if (!entries.length) {
-    return <p className="text-sm text-(--muted) px-1">{t("No activity logged yet.")}</p>;
+    return <EmptyState size="sm" icon={<History size={18} aria-hidden />} title={t("No activity logged yet.")} />;
   }
   // Reverse-chronological so the most recent action is on top.
   const sorted = [...entries].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
   return (
-    <ol className="space-y-2">
+    <ol className="relative space-y-0 border-l border-(--border) ml-1.5">
       {sorted.map((e, i) => {
         const author = typeof e.by === "object" && e.by !== null ? e.by : null;
         const role   = author?.role ?? e.byRole;
@@ -34,19 +36,15 @@ export default function CaseAuditLog({ entries }: Props) {
         const dateStr = date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
         const timeStr = date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
         return (
-          <li key={e._id ?? `${e.at}-${i}`}
-            className="flex items-start gap-3 rounded-xl border px-3 py-2.5"
-            style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-            <span className="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ background: actionColor(e.action) }} />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-(--text) leading-snug">{e.summary}</p>
-              <p className="text-[12px] text-(--muted) mt-0.5">
-                <span className="font-semibold">{author?.name ?? t("Unknown")}</span>
-                {role && <span> · {role}</span>}
-                <span> · {dateStr} {timeStr}</span>
-              </p>
-            </div>
+          <li key={e._id ?? `${e.at}-${i}`} className="relative pl-5 pb-4 last:pb-0">
+            <span className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-(--surface)"
+              style={{ background: actionColor(e.action) }} aria-hidden />
+            <p className="text-sm text-(--text) leading-snug">{e.summary}</p>
+            <p className="text-[12px] text-(--muted) mt-0.5">
+              <span className="font-semibold">{author?.name ?? t("Unknown")}</span>
+              {role && <span> · {role}</span>}
+              <span> · {dateStr} {timeStr}</span>
+            </p>
           </li>
         );
       })}
@@ -54,15 +52,15 @@ export default function CaseAuditLog({ entries }: Props) {
   );
 }
 
-/** Colored dot per action category — quick visual scan of which kind of
+/** Token-backed dot per action category — quick visual scan of which kind of
  *  change happened. */
 function actionColor(action: string): string {
-  if (action.startsWith("stage_advance"))   return "var(--success, #16a34a)";
-  if (action.startsWith("stage_revert"))    return "var(--warning, #f59e0b)";
-  if (action === "doc_uploaded")            return "var(--info, #3b82f6)";
-  if (action === "appearance_logged")       return "var(--accent, #6366f1)";
-  if (action === "diary_added")             return "var(--accent, #6366f1)";
-  if (action === "status_changed")          return "var(--warning, #f59e0b)";
-  if (action === "hearing_updated")         return "var(--info, #3b82f6)";
-  return "var(--muted, #9ca3af)";
+  if (action.startsWith("stage_advance"))   return "var(--success)";
+  if (action.startsWith("stage_revert"))    return "var(--warning)";
+  if (action === "doc_uploaded")            return "var(--info)";
+  if (action === "appearance_logged")       return "var(--accent)";
+  if (action === "diary_added")             return "var(--accent)";
+  if (action === "status_changed")          return "var(--warning)";
+  if (action === "hearing_updated")         return "var(--info)";
+  return "var(--muted-2)";
 }

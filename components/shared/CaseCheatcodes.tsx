@@ -8,7 +8,11 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { Pin } from "lucide-react";
 import { useT } from "@/components/i18n/LanguageProvider";
+import Button from "@/components/ui/Button";
+import { Textarea } from "@/components/ui/Field";
+import { useConfirm } from "@/components/ui/Dialog";
 
 type Reply = {
   _id: string;
@@ -52,6 +56,9 @@ function fmtRel(iso: string) {
   if (h < 24) return `${h}h ago`;
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
+
+const ErrorLine = ({ children }: { children: string }) =>
+  <p className="text-xs px-2.5 py-1.5 rounded-lg" style={{ background: "var(--error-bg)", color: "var(--error-text)" }} role="alert">{children}</p>;
 
 export default function CaseCheatcodes({ caseId, comments, currentUserId: cuidProp, onChanged }: Props) {
   const t = useT();
@@ -107,44 +114,33 @@ export default function CaseCheatcodes({ caseId, comments, currentUserId: cuidPr
   }
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
-      style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
-      <div className="px-4 py-2 border-b flex items-center justify-between"
-        style={{ background: "color-mix(in srgb, var(--warning) 8%, var(--surface))", borderColor: "var(--border)" }}>
-        <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: "var(--warning-text)" }}>
-          <span>📌</span> {t("Cheatcodes & Notes")} <span className="text-(--muted) font-normal">· {comments.length}</span>
-        </span>
+    <section className="rounded-[var(--radius-card)] border border-(--border) bg-(--surface) overflow-hidden" style={{ boxShadow: "var(--shadow-sm)" }}>
+      <header className="px-4 py-3 border-b border-(--border) flex items-center justify-between gap-2"
+        style={{ background: "color-mix(in srgb, var(--warning) 8%, var(--surface))" }}>
+        <h2 className="text-sm font-bold inline-flex items-center gap-2" style={{ color: "var(--warning-text)" }}>
+          <Pin size={15} aria-hidden /> {t("Cheatcodes & Notes")}
+          <span className="text-(--muted) font-normal text-xs">· {comments.length}</span>
+        </h2>
         {!adding && (
-          <button type="button" onClick={() => setAdding(true)}
-            className="text-xs hover:underline" style={{ color: "var(--accent)" }}>
-            {t("+ Add note")}
-          </button>
+          <Button variant="link" size="sm" onClick={() => setAdding(true)}>{t("+ Add note")}</Button>
         )}
-      </div>
+      </header>
 
       <div className="px-4 py-3 space-y-3">
-        {err && <div className="p-2 rounded-lg text-xs" style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>{err}</div>}
+        {err && <ErrorLine>{err}</ErrorLine>}
 
         {adding && (
-          <div className="rounded-xl border p-3 space-y-2"
-            style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-            <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3}
-              placeholder={t("e.g. Police negligence visible from para 7 of FIR — useful at admission stage")}
-              className="w-full px-3 py-2 rounded-lg border text-sm focus:outline-none resize-y"
-              style={{ background: "var(--surface)", borderColor: "var(--border)", color: "var(--text)" }} />
-            <div className="flex items-center justify-between text-xs">
+          <div className="rounded-[var(--radius-control)] border border-(--border) bg-(--bg) p-3 space-y-2">
+            <Textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3} controlSize="sm" autoFocus
+              placeholder={t("e.g. Police negligence visible from para 7 of FIR — useful at admission stage")} />
+            <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={pinDraft} onChange={e => setPinDraft(e.target.checked)} className="accent-(--accent)" />
                 <span className="text-(--muted)">{t("Pin to top")}</span>
               </label>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => { setAdding(false); setDraft(""); setErr(""); }}
-                  className="text-(--muted) hover:text-(--text)">{t("Cancel")}</button>
-                <button type="button" onClick={add} disabled={busy || !draft.trim()}
-                  className="px-3 py-1.5 rounded-lg font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-                  style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-                  {busy ? t("Saving…") : t("Save")}
-                </button>
+              <div className="flex items-center gap-1.5">
+                <Button variant="ghost" size="sm" onClick={() => { setAdding(false); setDraft(""); setErr(""); }}>{t("Cancel")}</Button>
+                <Button size="sm" onClick={add} loading={busy} disabled={!draft.trim()}>{t("Save")}</Button>
               </div>
             </div>
           </div>
@@ -159,7 +155,7 @@ export default function CaseCheatcodes({ caseId, comments, currentUserId: cuidPr
             currentUserId={currentUserId} onChanged={onChanged} />
         ))}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -170,6 +166,7 @@ function CommentRow({ caseId, comment, currentUserId, onChanged }: {
   onChanged: () => void;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft]     = useState(comment.text);
   const [replying, setReplying] = useState(false);
@@ -206,8 +203,13 @@ function CommentRow({ caseId, comment, currentUserId, onChanged }: {
     }
   }
 
+  async function remove() {
+    const ok = await confirm({ title: t("Delete this note?"), description: t("This can't be undone."), confirmLabel: t("Delete"), danger: true });
+    if (ok) call({ op: "delete", commentId: comment._id });
+  }
+
   return (
-    <div ref={containerRef} className="rounded-xl border p-3"
+    <div ref={containerRef} className="rounded-[var(--radius-control)] border p-3"
       style={{
         background: comment.pinned
           ? "color-mix(in srgb, var(--warning) 6%, var(--surface))"
@@ -218,28 +220,23 @@ function CommentRow({ caseId, comment, currentUserId, onChanged }: {
       }}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] text-(--muted)">
-            {comment.pinned && <span className="mr-1.5">📌</span>}
+          <p className="text-[12px] text-(--muted) flex items-center gap-1.5 flex-wrap">
+            {comment.pinned && <Pin size={12} aria-label={t("Pinned")} style={{ color: "var(--warning-text)" }} />}
             <span className="font-semibold text-(--text)">{comment.byName}</span>
-            {comment.byRole && <span className="ml-1.5">· {comment.byRole}</span>}
-            <span className="ml-1.5">· {fmtRel(comment.createdAt)}</span>
-            {comment.editedAt && <span className="ml-1.5 italic">{t("(edited)")}</span>}
+            {comment.byRole && <span>· {comment.byRole}</span>}
+            <span>· {fmtRel(comment.createdAt)}</span>
+            {comment.editedAt && <span className="italic">{t("(edited)")}</span>}
           </p>
           {editing ? (
             <div className="mt-2 space-y-2">
-              <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3}
-                className="w-full px-3 py-2 rounded-lg border text-sm focus:outline-none resize-y"
-                style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
-              <div className="flex items-center gap-2 text-xs">
-                <button type="button" disabled={busy || !draft.trim()}
+              <Textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3} controlSize="sm" />
+              <div className="flex items-center gap-1.5">
+                <Button size="sm" loading={busy} disabled={!draft.trim()}
                   onClick={async () => {
                     const ok = await call({ op: "edit", commentId: comment._id, text: draft.trim() });
                     if (ok) setEditing(false);
-                  }}
-                  className="px-3 py-1 rounded-lg font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-                  style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>{t("Save")}</button>
-                <button type="button" onClick={() => { setEditing(false); setDraft(comment.text); }}
-                  className="text-(--muted) hover:text-(--text)">{t("Cancel")}</button>
+                  }}>{t("Save")}</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(comment.text); }}>{t("Cancel")}</Button>
               </div>
             </div>
           ) : (
@@ -248,27 +245,20 @@ function CommentRow({ caseId, comment, currentUserId, onChanged }: {
         </div>
 
         {isMine && !editing && (
-          <div className="flex items-center gap-2 text-[12px] shrink-0">
-            <button type="button" onClick={() => call({ op: "togglePin", commentId: comment._id })}
-              className="hover:underline" style={{ color: "var(--muted)" }}>
+          <div className="flex items-center gap-1 text-[12px] shrink-0">
+            <Button variant="ghost" size="sm" className="!h-7 !px-2 text-(--muted)" onClick={() => call({ op: "togglePin", commentId: comment._id })}>
               {comment.pinned ? t("Unpin") : t("Pin")}
-            </button>
-            <button type="button" onClick={() => setEditing(true)}
-              className="hover:underline" style={{ color: "var(--accent)" }}>{t("Edit")}</button>
-            <button type="button" onClick={() => {
-              if (confirm(t("Delete this note? This can't be undone."))) {
-                call({ op: "delete", commentId: comment._id });
-              }
-            }}
-              className="hover:underline" style={{ color: "var(--error)" }}>{t("Delete")}</button>
+            </Button>
+            <Button variant="ghost" size="sm" className="!h-7 !px-2" onClick={() => setEditing(true)}>{t("Edit")}</Button>
+            <Button variant="ghost" size="sm" className="!h-7 !px-2 text-(--error)" onClick={remove}>{t("Delete")}</Button>
           </div>
         )}
       </div>
 
-      {err && <p className="text-xs mt-2" style={{ color: "var(--error-text)" }}>{err}</p>}
+      {err && <div className="mt-2"><ErrorLine>{err}</ErrorLine></div>}
 
       {comment.replies.length > 0 && (
-        <div className="mt-3 pl-3 space-y-2 border-l" style={{ borderColor: "var(--border)" }}>
+        <div className="mt-3 pl-3 space-y-2 border-l border-(--border)">
           {comment.replies.map(r => (
             <ReplyRow key={r._id} caseId={caseId} commentId={comment._id} reply={r}
               currentUserId={currentUserId} onChanged={onChanged} />
@@ -279,23 +269,17 @@ function CommentRow({ caseId, comment, currentUserId, onChanged }: {
       <div className="mt-2">
         {replying ? (
           <div className="flex items-end gap-2">
-            <textarea value={replyDraft} onChange={e => setReplyDraft(e.target.value)} rows={2}
-              placeholder={t("Reply…")}
-              className="flex-1 px-3 py-2 rounded-lg border text-xs focus:outline-none resize-y"
-              style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
-            <button type="button" disabled={busy || !replyDraft.trim()}
+            <Textarea value={replyDraft} onChange={e => setReplyDraft(e.target.value)} rows={2} controlSize="sm"
+              placeholder={t("Reply…")} className="flex-1 !min-h-0 text-xs" />
+            <Button size="sm" loading={busy} disabled={!replyDraft.trim()}
               onClick={async () => {
                 const ok = await call({ op: "reply", commentId: comment._id, text: replyDraft.trim() });
                 if (ok) { setReplyDraft(""); setReplying(false); }
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>{t("Reply")}</button>
-            <button type="button" onClick={() => { setReplying(false); setReplyDraft(""); }}
-              className="text-xs text-(--muted) hover:text-(--text)">{t("Cancel")}</button>
+              }}>{t("Reply")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setReplying(false); setReplyDraft(""); }}>{t("Cancel")}</Button>
           </div>
         ) : (
-          <button type="button" onClick={() => setReplying(true)}
-            className="text-[12px] hover:underline" style={{ color: "var(--accent)" }}>{t("+ Reply")}</button>
+          <Button variant="link" size="sm" onClick={() => setReplying(true)} className="text-[12px]">{t("+ Reply")}</Button>
         )}
       </div>
     </div>
@@ -310,6 +294,7 @@ function ReplyRow({ caseId, commentId, reply, currentUserId, onChanged }: {
   onChanged: () => void;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft]     = useState(reply.text);
   const [busy, setBusy]       = useState(false);
@@ -331,6 +316,11 @@ function ReplyRow({ caseId, commentId, reply, currentUserId, onChanged }: {
     }
   }
 
+  async function remove() {
+    const ok = await confirm({ title: t("Delete this reply?"), confirmLabel: t("Delete"), danger: true });
+    if (ok) call({ op: "deleteReply", commentId, replyId: reply._id });
+  }
+
   return (
     <div className="text-xs">
       <p className="text-(--muted)">
@@ -340,31 +330,24 @@ function ReplyRow({ caseId, commentId, reply, currentUserId, onChanged }: {
         {reply.editedAt && <span className="ml-1.5 italic">{t("(edited)")}</span>}
       </p>
       {editing ? (
-        <div className="mt-1 space-y-1">
-          <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2}
-            className="w-full px-2 py-1.5 rounded border text-xs focus:outline-none resize-y"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
-          <div className="flex items-center gap-2">
-            <button type="button" disabled={busy || !draft.trim()}
+        <div className="mt-1 space-y-1.5">
+          <Textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} controlSize="sm" className="!min-h-0 text-xs" />
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" className="!h-7" loading={busy} disabled={!draft.trim()}
               onClick={async () => {
                 await call({ op: "editReply", commentId, replyId: reply._id, text: draft.trim() });
                 setEditing(false);
-              }}
-              className="px-2 py-0.5 rounded text-[12px] font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>{t("Save")}</button>
-            <button type="button" onClick={() => { setEditing(false); setDraft(reply.text); }}
-              className="text-(--muted) hover:text-(--text)">{t("Cancel")}</button>
+              }}>{t("Save")}</Button>
+            <Button size="sm" variant="ghost" className="!h-7" onClick={() => { setEditing(false); setDraft(reply.text); }}>{t("Cancel")}</Button>
           </div>
         </div>
       ) : (
         <p className="text-(--text) whitespace-pre-line leading-relaxed mt-0.5">{reply.text}</p>
       )}
       {isMine && !editing && (
-        <div className="flex items-center gap-2 mt-1 text-[12px]">
-          <button type="button" onClick={() => setEditing(true)} className="hover:underline" style={{ color: "var(--accent)" }}>{t("Edit")}</button>
-          <button type="button" onClick={() => {
-            if (confirm(t("Delete this reply?"))) call({ op: "deleteReply", commentId, replyId: reply._id });
-          }} className="hover:underline" style={{ color: "var(--error)" }}>{t("Delete")}</button>
+        <div className="flex items-center gap-1 mt-1 text-[12px]">
+          <Button variant="link" size="sm" className="text-[12px]" onClick={() => setEditing(true)}>{t("Edit")}</Button>
+          <Button variant="link" size="sm" className="text-[12px] !text-(--error)" onClick={remove}>{t("Delete")}</Button>
         </div>
       )}
     </div>

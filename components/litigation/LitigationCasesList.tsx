@@ -2,7 +2,17 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Download, Lock } from "lucide-react";
 import { useT } from "@/components/i18n/LanguageProvider";
+import Button from "@/components/ui/Button";
+import Badge, { StatusBadge } from "@/components/ui/Badge";
+import EmptyState from "@/components/ui/EmptyState";
+import Tabs from "@/components/ui/Tabs";
+import DataList, { type Column } from "@/components/ui/DataList";
+import FilterBar, { FilterSelect } from "@/components/ui/FilterBar";
+import { TONE_STYLE, toneFor } from "@/lib/status-tones";
+import { downloadCsv } from "@/lib/csv";
 
 export interface LitCaseRow {
   id: string;
@@ -21,20 +31,21 @@ export interface LitCaseRow {
   isPrivate?: boolean;
 }
 
-const STATUS_STYLE: Record<string, { background: string; color: string }> = {
-  Open:       { background: "var(--info-bg)",      color: "var(--info-text)"    },
-  Pending:    { background: "var(--warning-bg)",   color: "var(--warning-text)" },
-  Escalated:  { background: "var(--error-bg)",     color: "var(--error-text)"   },
-  Disposal:   { background: "var(--success-bg)",   color: "var(--success-text)" },
-  Withdrawn:  { background: "var(--bg-secondary)", color: "var(--muted)"        },
-  Closed:     { background: "var(--bg-secondary)", color: "var(--muted)"        },
-  Dismissed:  { background: "var(--error-bg)",     color: "var(--error-text)"   },
-};
-
 type SortKey = "hearing" | "recent" | "number" | "title" | "place";
 
-export default function LitigationCasesList({ rows }: { rows: LitCaseRow[] }) {
+/**
+ * The lawyer's own case list: Active / Closed segmented tabs (URL-synced
+ * `?status=closed`), search + place/status filters, sort and Excel export.
+ * Renders as a table on desktop and stacked cards on phones.
+ */
+export default function LitigationCasesList({ active, closed }: { active: LitCaseRow[]; closed: LitCaseRow[] }) {
   const t = useT();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const view = searchParams.get("status") === "closed" ? "closed" : "active";
+  const rows = view === "closed" ? closed : active;
+
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [place, setPlace] = useState("all");
@@ -43,10 +54,17 @@ export default function LitigationCasesList({ rows }: { rows: LitCaseRow[] }) {
   // render and client hydration (Date.now() in render caused mismatches).
   const [now] = useState(() => Date.now());
 
+  function setView(v: string) {
+    const sp = new URLSearchParams(searchParams.toString());
+    if (v === "closed") sp.set("status", "closed"); else sp.delete("status");
+    router.replace(`${pathname}${sp.size ? `?${sp}` : ""}`, { scroll: false });
+    setStatus("all");
+  }
+
   const statuses = useMemo(() => Array.from(new Set(rows.map((r) => r.status))).filter(Boolean).sort(), [rows]);
   const places = useMemo(() => Array.from(new Set(rows.map((r) => r.place).filter((p) => p && p !== "—"))).sort(), [rows]);
 
-  const view = useMemo(() => {
+  const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const out = rows.filter((r) => {
       if (status !== "all" && r.status !== status) return false;
@@ -70,123 +88,115 @@ export default function LitigationCasesList({ rows }: { rows: LitCaseRow[] }) {
   function exportCsv() {
     const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-IN") : "");
     const headers = ["Court Case No.", "JMI Number", "Title", "Status", "Court", "Place", "Community", "Social Worker", "Next Hearing"];
-    const esc = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [
-      headers.map(esc).join(","),
-      ...view.map((c) =>
-        [c.courtNumber, c.caseNumber, c.title, c.status, c.courtLabel, c.place, c.community, c.sw, fmt(c.hearingISO)]
-          .map((v) => esc(String(v ?? ""))).join(",")
-      ),
-    ];
-    // BOM so Excel reads UTF-8 (Hindi/Devanagari) correctly.
-    const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `janman-cases-${view.length}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`janman-cases-${list.length}`, headers, list.map((c) =>
+      [c.courtNumber, c.caseNumber, c.title, c.status, c.courtLabel, c.place, c.community, c.sw, fmt(c.hearingISO)]
+    ));
   }
 
-  const selectStyle = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" } as React.CSSProperties;
-  const selectCls = "px-2.5 py-2 rounded-lg border text-xs focus:outline-none";
+  const hearingInfo = (c: LitCaseRow) => {
+    const d = c.hearingISO ? new Date(c.hearingISO) : null;
+    const days = d ? Math.ceil((d.getTime() - now) / 86400000) : null;
+    if (!d) return <span className="text-xs text-(--muted)">{t("No hearing date set")}</span>;
+    const urgent = days !== null && days <= 3;
+    return (
+      <span className="text-xs font-semibold" style={{ color: urgent ? "var(--error-text)" : "var(--text)" }}>
+        {d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+        {days !== null && days >= 0 && <span className="font-normal text-(--muted)"> ({days}d)</span>}
+      </span>
+    );
+  };
+
+  const identity = (c: LitCaseRow) => (
+    <div className="min-w-0">
+      <Link href={`/litigation/cases/${c.id}`} className="text-sm font-semibold text-(--text) hover:text-(--accent) transition-colors line-clamp-2">{c.title}</Link>
+      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+        {/* Court-assigned number is primary; JMI tracker shown muted. */}
+        {(c.courtNumber || c.caseNumber) && (
+          <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
+            title={c.courtNumber ? t("Court case number") : undefined}
+            style={{ background: "var(--accent-subtle)", color: "var(--accent)" }}>
+            {c.courtNumber || c.caseNumber}
+          </span>
+        )}
+        {c.courtNumber && c.caseNumber && (
+          <span className="text-[12px] font-mono px-1.5 py-0.5 rounded" title="Janman tracker no."
+            style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
+            {c.caseNumber}
+          </span>
+        )}
+        {c.isPrivate && <Badge tone="accent" className="uppercase"><Lock size={11} aria-hidden />{t("Private")}</Badge>}
+      </div>
+    </div>
+  );
+
+  const columns: Column<LitCaseRow>[] = [
+    { key: "case", header: t("Case"), cell: identity, className: "min-w-64" },
+    { key: "court", header: t("Court / Place"), cell: (c) => (
+      <div className="text-xs">
+        <p className="text-(--text)">{c.courtLabel}</p>
+        {c.place && c.place !== "—" && <p className="text-(--muted)">{c.place}</p>}
+      </div>
+    ) },
+    { key: "people", header: t("Victim/Client · SW"), cell: (c) => (
+      <div className="text-xs">
+        <p className="text-(--text)">{c.community || "—"}</p>
+        <p className="text-(--muted)">{c.sw || "—"}</p>
+      </div>
+    ) },
+    { key: "hearing", header: t("Next hearing"), cell: hearingInfo, className: "whitespace-nowrap" },
+    { key: "records", header: t("Records"), cell: (c) => <span className="text-xs text-(--muted) whitespace-nowrap">{c.docs} {t("doc(s)")} · {c.diary} {t("diary")}</span> },
+    { key: "status", header: t("Status"), cell: (c) => <StatusBadge domain="case" value={c.status} /> },
+  ];
+
+  const activeFilters = [status, place].filter((v) => v !== "all").length;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search cases…")}
-          className="flex-1 min-w-44 px-3 py-2 rounded-lg border text-sm focus:outline-none" style={selectStyle} />
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className={selectCls} style={selectStyle} title={t("Status")}>
-          <option value="all">{t("All statuses")}</option>
-          {statuses.map((s) => <option key={s} value={s}>{t(s)}</option>)}
-        </select>
-        <select value={place} onChange={(e) => setPlace(e.target.value)} className={selectCls} style={selectStyle} title={t("Place filed")}>
-          <option value="all">{t("All places")}</option>
-          {places.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className={selectCls} style={selectStyle} title={t("Sort by")}>
-          <option value="hearing">{t("Next hearing")}</option>
-          <option value="recent">{t("Recent")}</option>
-          <option value="number">{t("Case number")}</option>
-          <option value="title">{t("Title")}</option>
-          <option value="place">{t("Place filed")}</option>
-        </select>
-        <button type="button" onClick={exportCsv} disabled={view.length === 0}
-          className="px-3 py-2 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 hover:border-(--accent)"
-          style={selectStyle} title={t("Export to Excel")}>
-          ⬇ {t("Excel")}
-        </button>
-      </div>
-      <p className="text-xs text-(--muted)">{t("Showing")} {view.length} {t("of")} {rows.length}</p>
+      <Tabs ariaLabel={t("Case list")} value={view} onChange={setView} items={[
+        { id: "active", label: t("Active"), count: active.length },
+        { id: "closed", label: t("Closed"), count: closed.length },
+      ]} />
 
-      {view.length === 0 ? (
-        <div className="py-12 text-center bg-(--surface) rounded-2xl border border-(--border)">
-          <p className="text-sm text-(--muted)">{t("No cases match these filters.")}</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {view.map((c) => {
-            const hearingDate = c.hearingISO ? new Date(c.hearingISO) : null;
-            const daysToHearing = hearingDate ? Math.ceil((hearingDate.getTime() - now) / 86400000) : null;
-            return (
-              <Link key={c.id} href={`/litigation/cases/${c.id}`}
-                className="block bg-(--surface) rounded-2xl border border-(--border) p-5 card-lift"
-                style={{ borderLeftWidth: 5, borderLeftColor: STATUS_STYLE[c.status]?.color ?? "var(--muted)" }}>
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-(--text) truncate">{c.title}</p>
-                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                      {/* Court-assigned number is primary; JMI tracker shown muted. */}
-                      {(c.courtNumber || c.caseNumber) && (
-                        <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
-                          title={c.courtNumber ? t("Court case number") : undefined}
-                          style={{ background: "color-mix(in srgb,var(--accent) 10%,transparent)", color: "var(--accent)" }}>
-                          {c.courtNumber || c.caseNumber}
-                        </span>
-                      )}
-                      {c.courtNumber && c.caseNumber && (
-                        <span className="text-[12px] font-mono px-1.5 py-0.5 rounded" title="Janman tracker no."
-                          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                          {c.caseNumber}
-                        </span>
-                      )}
-                      {c.isPrivate && (
-                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded uppercase"
-                          data-tip="Visible only to you"
-                          style={{ background: "var(--accent-3-bg)", color: "var(--accent-3)" }}>
-                          🔒 Private
-                        </span>
-                      )}
-                      <span className="text-xs text-(--muted)">{c.courtLabel}</span>
-                      {c.place && c.place !== "—" && <span className="text-[12px] text-(--muted)">📍 {c.place}</span>}
-                    </div>
-                    <p className="text-xs text-(--muted) mt-0.5">
-                      {t("Victim/Client")}: {c.community || "—"} · {t("SW")}: {c.sw || "—"}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full"
-                    style={STATUS_STYLE[c.status] ?? { background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                    {c.status}
-                  </span>
-                </div>
-                <div className="flex items-center gap-4 text-xs">
-                  {hearingDate ? (
-                    <span className="font-medium"
-                      style={{ color: daysToHearing !== null && daysToHearing <= 3 ? "var(--error-text)" : "var(--muted)" }}>
-                      {t("Next hearing")}: {hearingDate.toLocaleDateString("en-IN")}
-                      {daysToHearing !== null && daysToHearing >= 0 && ` (${daysToHearing}d)`}
-                    </span>
-                  ) : (
-                    <span className="text-(--muted)">{t("No hearing date set")}</span>
-                  )}
-                  <span className="text-(--muted)">{c.docs} {t("doc(s)")}</span>
-                  <span className="text-(--muted)">{c.diary} {t("diary entries")}</span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
+      <FilterBar
+        search={{ value: q, onChange: setQ, placeholder: t("Search cases…") }}
+        actions={<Button variant="outline" size="sm" onClick={exportCsv} leftIcon={<Download size={14} aria-hidden />} disabled={list.length === 0} title={t("Export to Excel")}>{t("Excel")}</Button>}
+        onClear={() => { setStatus("all"); setPlace("all"); }}
+        activeCount={activeFilters}
+        summary={<>{t("Showing")} {list.length} {t("of")} {rows.length}</>}
+      >
+        <FilterSelect label={t("Status")} value={status} onChange={setStatus} allLabel={t("All statuses")} options={statuses.map((s) => ({ value: s, label: t(s) }))} />
+        <FilterSelect label={t("Place filed")} value={place} onChange={setPlace} allLabel={t("All places")} options={places} />
+        <FilterSelect label={t("Sort by")} value={sort} onChange={(v) => setSort(v as SortKey)} className="ml-auto" options={[
+          { value: "hearing", label: t("Next hearing") },
+          { value: "recent",  label: t("Recent") },
+          { value: "number",  label: t("Case number") },
+          { value: "title",   label: t("Title") },
+          { value: "place",   label: t("Place filed") },
+        ]} />
+      </FilterBar>
+
+      <DataList<LitCaseRow>
+        rows={list}
+        columns={columns}
+        rowKey={(c) => c.id}
+        rowHref={(c) => `/litigation/cases/${c.id}`}
+        rowAccent={(c) => TONE_STYLE[toneFor("case", c.status)].color}
+        empty={<EmptyState title={rows.length === 0 ? (view === "closed" ? t("No closed cases yet.") : t("No active cases assigned.")) : t("No cases match these filters.")} />}
+        card={(c) => (
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
+              {identity(c)}
+              <StatusBadge domain="case" value={c.status} className="shrink-0" />
+            </div>
+            <p className="text-xs text-(--muted)">{c.courtLabel}{c.place && c.place !== "—" ? ` · ${c.place}` : ""}</p>
+            <p className="text-xs text-(--muted)">{t("Victim/Client")}: <span className="text-(--text)">{c.community || "—"}</span> · {t("SW")}: <span className="text-(--text)">{c.sw || "—"}</span></p>
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span>{t("Next hearing")}: {hearingInfo(c)}</span>
+              <span className="text-(--muted) shrink-0">{c.docs} {t("doc(s)")} · {c.diary} {t("diary")}</span>
+            </div>
+          </div>
+        )}
+      />
     </div>
   );
 }

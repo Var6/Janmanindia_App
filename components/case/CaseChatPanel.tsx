@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRight, MessageSquare, Mic } from "lucide-react";
 import { useT } from "@/components/i18n/LanguageProvider";
+import EmptyState from "@/components/ui/EmptyState";
+import { SkeletonLines } from "@/components/ui/Skeleton";
 
 interface CaseChatMessage {
   _id: string;
@@ -49,25 +52,25 @@ export default function CaseChatPanel({ caseId }: { caseId: string }) {
   }, [caseId]);
 
   return (
-    <section className="rounded-2xl border overflow-hidden"
-      style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-      <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border)" }}>
-        <h2 className="font-semibold text-(--text) text-sm">💬 {t("Case discussion")}</h2>
-        <Link href="/chat" className="text-xs font-medium hover:underline" style={{ color: "var(--accent)" }}>
-          {t("Open chat →")}
+    <section className="rounded-[var(--radius-card)] border border-(--border) bg-(--surface) overflow-hidden" style={{ boxShadow: "var(--shadow-sm)" }}>
+      <header className="px-4 py-3 border-b border-(--border) flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-(--text) inline-flex items-center gap-2">
+          <MessageSquare size={15} aria-hidden style={{ color: "var(--accent)" }} />{t("Case discussion")}
+        </h2>
+        <Link href="/chat" className="text-xs font-semibold inline-flex items-center gap-1 hover:underline underline-offset-2" style={{ color: "var(--accent)" }}>
+          {t("Open chat")}<ArrowRight size={12} aria-hidden />
         </Link>
-      </div>
+      </header>
 
       {messages === null ? (
-        <p className="px-4 py-8 text-center text-xs text-(--muted)">{t("Loading…")}</p>
+        <div className="p-4"><SkeletonLines count={3} /></div>
       ) : messages.length === 0 ? (
-        <div className="px-4 py-8 text-center">
-          <p className="text-2xl mb-1">📎</p>
-          <p className="text-xs text-(--muted)">{t("No chat discussion yet.")}</p>
-          <p className="text-[12px] text-(--muted) mt-1">{t("Attach this case to a message in Chat to start a thread about it.")}</p>
+        <div className="p-3">
+          <EmptyState size="sm" icon={<MessageSquare size={18} aria-hidden />} title={t("No chat discussion yet.")}
+            description={t("Attach this case to a message in Chat to start a thread about it.")} />
         </div>
       ) : (
-        <ul className="divide-y max-h-[60vh] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
+        <ul className="divide-y divide-(--border) max-h-[60vh] overflow-y-auto">
           {messages.map((m) => (
             <li key={m._id}>
               <Link href="/chat" className="block px-4 py-2.5 hover:bg-(--bg-secondary) transition-colors">
@@ -80,8 +83,8 @@ export default function CaseChatPanel({ caseId }: { caseId: string }) {
                   {m.sender?.role && <span className="text-[11px] text-(--muted) capitalize">{m.sender.role}</span>}
                   <span className="text-[11px] text-(--muted) ml-auto shrink-0">{timeAgo(m.createdAt)}</span>
                 </div>
-                <p className="text-xs text-(--muted) line-clamp-2 pl-8">
-                  {m.audioUrl ? `🎤 ${t("Voice message")}` : (m.text || t("(no text)"))}
+                <p className="text-xs text-(--muted) line-clamp-2 pl-8 inline-flex items-start gap-1">
+                  {m.audioUrl ? <><Mic size={12} aria-hidden className="mt-0.5 shrink-0" />{t("Voice message")}</> : (m.text || t("(no text)"))}
                 </p>
               </Link>
             </li>

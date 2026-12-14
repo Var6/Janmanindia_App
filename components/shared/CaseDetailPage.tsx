@@ -2,19 +2,30 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowLeft, Briefcase, CalendarDays, CheckCircle2, ChevronRight, FileText, FolderOpen,
+  GitBranch, HeartHandshake, IndianRupee, Lock, Pencil, Scale, Trash2,
+} from "lucide-react";
+import Button from "@/components/ui/Button";
+import Tabs from "@/components/ui/Tabs";
+import EmptyState from "@/components/ui/EmptyState";
+import { Input, Textarea, Select } from "@/components/ui/Field";
+import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm, useReason } from "@/components/ui/Dialog";
+import { TONE_STYLE, toneFor, labelFor } from "@/lib/status-tones";
 import CaseDocsUpload from "@/components/shared/CaseDocsUpload";
 import dynamic from "next/dynamic";
 // Tab-gated heavyweights are code-split so the case page loads fast: IcpForm
 // alone drags in the whole PDF renderer, and Finance is rarely the first tab.
 const IcpForm = dynamic(() => import("@/components/icp/IcpForm"), {
-  loading: () => <div className="skeleton h-40 rounded-2xl" />,
+  loading: () => <div className="skeleton h-40 rounded-[var(--radius-card)]" />,
 });
 import CaseWorkflowGraph from "@/components/shared/CaseWorkflowGraph";
 import CaseAuditLog from "@/components/shared/CaseAuditLog";
 import CaseCheatcodes from "@/components/shared/CaseCheatcodes";
 const CaseFinanceTab = dynamic(() => import("@/components/case/CaseFinanceTab"), {
-  loading: () => <div className="skeleton h-40 rounded-2xl" />,
+  loading: () => <div className="skeleton h-40 rounded-[var(--radius-card)]" />,
 });
 import CaseChatPanel from "@/components/case/CaseChatPanel";
 import CaseReviewMeetings from "@/components/case/CaseReviewMeetings";
@@ -184,15 +195,27 @@ function fmtDateTime(d: string | Date) {
   const date = new Date(d);
   return date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
-const STATUS_STYLE: Record<string, { bg: string; text: string }> = {
-  Open:       { bg: "var(--info-bg)",      text: "var(--info-text)"     },
-  Escalated:  { bg: "var(--error-bg)",     text: "var(--error-text)"    },
-  Pending:    { bg: "var(--warning-bg)",   text: "var(--warning-text)"  },
-  Closed:     { bg: "var(--bg-secondary)", text: "var(--muted)"         },
-  Dismissed:  { bg: "var(--error-bg)",     text: "var(--error-text)"    },
-  Disposal:   { bg: "var(--success-bg)",   text: "var(--success-text)"  },
-  Withdrawn:  { bg: "var(--bg-secondary)", text: "var(--muted)"         },
-};
+/** Tabs are addressed by URL (?tab=) so dashboards can deep-link a pane.
+ *  Legacy ids from the old four-tab layout still resolve (see TAB_ALIASES). */
+const TAB_IDS = ["overview", "workflow", "records", "care", "review", "finance"] as const;
+type TabId = (typeof TAB_IDS)[number];
+const TAB_ALIASES: Record<string, TabId> = { legal: "workflow", icp: "care" };
+
+/** Compact "Last / Next hearing" tile in the case header. */
+function HearingTile({ label, date, accent, emptyHint }: { label: string; date: Date | null; accent?: boolean; emptyHint?: string }) {
+  return (
+    <div className="rounded-[var(--radius-control)] p-3 border min-w-[7.5rem] md:text-right"
+      style={accent
+        ? { background: "var(--accent-subtle)", borderColor: "var(--accent-muted)" }
+        : { background: "var(--bg-secondary)", borderColor: "var(--border)" }}>
+      <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide">{label}</p>
+      <p className="text-base font-bold mt-0.5 tabular-nums" style={{ color: accent ? "var(--accent)" : "var(--text)" }}>
+        {date ? date.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
+      </p>
+      <p className="text-[11px] text-(--muted)">{date ? date.getFullYear() : emptyHint}</p>
+    </div>
+  );
+}
 
 /* ── Small UI atoms ─────────────────────────────────────────────────────── */
 function EventCard({ color, label, children }: {
@@ -200,7 +223,7 @@ function EventCard({ color, label, children }: {
 }) {
   const accent = color ?? "var(--accent)";
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-1.5 border-b flex items-center gap-2"
         style={{ background: `color-mix(in srgb, ${accent} 8%, var(--surface))`, borderColor: "var(--border)" }}>
@@ -252,21 +275,11 @@ function AddDiaryForm({ caseId, onSuccess }: { caseId: string; onSuccess: () => 
   return (
     <EventCard color="var(--accent)" label={t("Add Diary Entry")}>
       <form onSubmit={submit} className="space-y-3">
-        <textarea value={findings} onChange={e => setFindings(e.target.value)} required rows={3}
-          placeholder={t("Write today's case findings, observations, or proceedings…")}
-          className="w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none resize-none"
-          style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
-        />
+        <Textarea value={findings} onChange={e => setFindings(e.target.value)} required rows={3}
+          placeholder={t("Write today's case findings, observations, or proceedings…")} />
         <div className="flex items-center gap-3">
-          <input type="date" value={date} onChange={e => setDate(e.target.value)}
-            className="px-3 py-2 rounded-xl border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
-          />
-          <button type="submit" disabled={saving || !findings.trim()}
-            className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-            style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-            {saving ? t("Saving…") : t("Add Entry")}
-          </button>
+          <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="!w-auto" aria-label={t("Entry date")} />
+          <Button type="submit" loading={saving} disabled={!findings.trim()}>{t("Add Entry")}</Button>
         </div>
         {err && <p className="text-xs" style={{ color: "var(--error-text)" }}>{err}</p>}
       </form>
@@ -305,15 +318,8 @@ function UpdateHearingForm({ caseId, current, onSuccess }: { caseId: string; cur
 
   return (
     <form onSubmit={submit} className="flex items-center gap-3 flex-wrap">
-      <input type="date" value={date} onChange={e => setDate(e.target.value)}
-        className="px-3 py-2 rounded-xl border text-sm focus:outline-none"
-        style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
-      />
-      <button type="submit" disabled={saving || !date}
-        className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-        style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-        {saving ? t("Saving…") : t("Save & Sync Calendar")}
-      </button>
+      <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="!w-auto" aria-label={t("Next hearing date")} />
+      <Button type="submit" loading={saving} disabled={!date}>{t("Save & Sync Calendar")}</Button>
       {err && <p className="text-xs" style={{ color: "var(--error-text)" }}>{err}</p>}
     </form>
   );
@@ -332,7 +338,7 @@ function FirAlert({ caseData }: { caseData: PopulatedCase }) {
 
   const critical = days > 90;
   return (
-    <div className="rounded-2xl border p-4"
+    <div className="rounded-[var(--radius-card)] border p-4"
       style={{
         background: critical ? "var(--error-bg)"   : "var(--warning-bg)",
         borderColor: critical ? "color-mix(in srgb, var(--error) 30%, transparent)" : "color-mix(in srgb, var(--warning) 30%, transparent)",
@@ -376,7 +382,7 @@ function EnquirySummary({ caseId, enquiry, district, causeTitle, canEdit, onChan
   }
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center gap-2"
         style={{ background: "color-mix(in srgb, var(--info) 8%, var(--surface))", borderColor: "var(--border)" }}>
@@ -539,7 +545,7 @@ function EnquiryEditor({ caseId, enquiry, district, causeTitle, onClose, onSaved
   }
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--accent)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center justify-between"
         style={{ background: "color-mix(in srgb, var(--info) 8%, var(--surface))", borderColor: "var(--border)" }}>
@@ -568,9 +574,7 @@ function EnquiryEditor({ caseId, enquiry, district, causeTitle, onClose, onSaved
           <CmInput label={t("Place of Occurrence")} value={draft.placeOfOccurrence} onChange={set("placeOfOccurrence")} />
           <div>
             <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Date / time of incident")}</label>
-            <input type="datetime-local" value={draft.incidentDateTime} onChange={e => set("incidentDateTime")(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-              style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+            <Input type="datetime-local" value={draft.incidentDateTime} onChange={e => set("incidentDateTime")(e.target.value)} />
           </div>
         </div>
         <ChipField label={t("Issues")} chips={issues} draft={issueDraft}
@@ -579,20 +583,12 @@ function EnquiryEditor({ caseId, enquiry, district, causeTitle, onClose, onSaved
           onRemove={i => setIssues(issues.filter((_, idx) => idx !== i))} />
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Facts of the case")}</label>
-          <textarea value={draft.factsOfTheCase} onChange={e => set("factsOfTheCase")(e.target.value)} rows={4}
-            placeholder={t("What happened, in the filer's words…")}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none resize-y"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Textarea value={draft.factsOfTheCase} onChange={e => set("factsOfTheCase")(e.target.value)} rows={4}
+            placeholder={t("What happened, in the filer's words…")} />
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={save} disabled={saving}
-            className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-            style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-            {saving ? t("Saving…") : t("Save")}
-          </button>
-          <button type="button" onClick={onClose}
-            className="px-4 py-2 rounded-xl text-sm font-semibold"
-            style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>{t("Cancel")}</button>
+          <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+          <Button size="md" variant="secondary" onClick={onClose}>{t("Cancel")}</Button>
         </div>
       </div>
     </div>
@@ -688,7 +684,7 @@ function CaseManagementSection({
   }
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center justify-between"
         style={{ background: "color-mix(in srgb, var(--accent) 6%, var(--surface))", borderColor: "var(--border)" }}>
@@ -743,16 +739,8 @@ function CaseManagementSection({
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={save} disabled={saving}
-              className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-              {saving ? t("Saving…") : t("Save")}
-            </button>
-            <button type="button" onClick={() => setEditing(false)}
-              className="px-4 py-2 rounded-xl text-sm font-semibold"
-              style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-              {t("Cancel")}
-            </button>
+            <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+            <Button size="md" variant="secondary" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
           </div>
         </div>
       )}
@@ -778,10 +766,8 @@ function CmInput({ label, value, onChange, placeholder, disabled, hint }: {
           </span>
         )}
       </label>
-      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
-        disabled={disabled} readOnly={disabled} title={disabled ? hint : undefined}
-        className={`w-full px-3 py-2 rounded-xl border text-sm focus:outline-none ${disabled ? "cursor-not-allowed opacity-70" : ""}`}
-        style={{ background: disabled ? "var(--bg-secondary)" : "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+      <Input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+        disabled={disabled} readOnly={disabled} title={disabled ? hint : undefined} />
       {disabled && hint && <p className="text-[11px] text-(--muted) mt-1">{hint}</p>}
     </div>
   );
@@ -840,12 +826,10 @@ function AppearanceEntry({ caseId, ap, canEdit, onChanged }: {
     finally { setSaving(false); }
   }
 
-  const inputCls = "w-full px-3 py-2 rounded-xl border text-sm focus:outline-none";
-  const inputStyle = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" };
 
   if (!editing) {
     return (
-      <div className="rounded-2xl border overflow-hidden"
+      <div className="rounded-[var(--radius-card)] border overflow-hidden"
         style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
         <div className="px-4 py-2 border-b flex items-center justify-between"
           style={{ background: "color-mix(in srgb, var(--accent) 6%, var(--surface))", borderColor: "var(--border)" }}>
@@ -882,7 +866,7 @@ function AppearanceEntry({ caseId, ap, canEdit, onChanged }: {
   }
 
   return (
-    <div className="rounded-2xl border p-4 space-y-3"
+    <div className="rounded-[var(--radius-card)] border p-4 space-y-3"
       style={{ background: "var(--surface)", borderColor: "var(--accent)" }}>
       <div className="flex items-center justify-between">
         <p className="text-sm font-semibold text-(--text)">{t("Edit Appearance")}</p>
@@ -893,47 +877,34 @@ function AppearanceEntry({ caseId, ap, canEdit, onChanged }: {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Date of Appearance")}</label>
-          <input type="date" value={draft.date} onChange={e => setDraft(s => ({ ...s, date: e.target.value }))}
-            className={inputCls} style={inputStyle} />
+          <Input type="date" value={draft.date} onChange={e => setDraft(s => ({ ...s, date: e.target.value }))} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Current Status")}</label>
-          <input value={draft.currentStatus} onChange={e => setDraft(s => ({ ...s, currentStatus: e.target.value }))}
-            placeholder={t("e.g. Adjourned, Argued, Reserved")}
-            className={inputCls} style={inputStyle} />
+          <Input value={draft.currentStatus} onChange={e => setDraft(s => ({ ...s, currentStatus: e.target.value }))}
+            placeholder={t("e.g. Adjourned, Argued, Reserved")} />
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Daily Order Brief *")}</label>
-          <textarea value={draft.dailyOrderBrief} onChange={e => setDraft(s => ({ ...s, dailyOrderBrief: e.target.value }))} rows={3}
-            className={`${inputCls} resize-y`} style={inputStyle} />
+          <Textarea value={draft.dailyOrderBrief} onChange={e => setDraft(s => ({ ...s, dailyOrderBrief: e.target.value }))} rows={3} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Last Date of Hearing")}</label>
-          <input type="date" value={draft.lastHearingDate} onChange={e => setDraft(s => ({ ...s, lastHearingDate: e.target.value }))}
-            className={inputCls} style={inputStyle} />
+          <Input type="date" value={draft.lastHearingDate} onChange={e => setDraft(s => ({ ...s, lastHearingDate: e.target.value }))} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Next Date of Hearing")}</label>
-          <input type="date" value={draft.nextHearingDate} onChange={e => setDraft(s => ({ ...s, nextHearingDate: e.target.value }))}
-            className={inputCls} style={inputStyle} />
+          <Input type="date" value={draft.nextHearingDate} onChange={e => setDraft(s => ({ ...s, nextHearingDate: e.target.value }))} />
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Remarks")}</label>
-          <input value={draft.remarks} onChange={e => setDraft(s => ({ ...s, remarks: e.target.value }))}
-            placeholder={t("Optional comment")} className={inputCls} style={inputStyle} />
+          <Input value={draft.remarks} onChange={e => setDraft(s => ({ ...s, remarks: e.target.value }))}
+            placeholder={t("Optional comment")} />
         </div>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={save} disabled={saving}
-          className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-          style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-          {saving ? t("Saving…") : t("Save")}
-        </button>
-        <button type="button" onClick={() => setEditing(false)}
-          className="px-4 py-2 rounded-xl text-sm"
-          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-          {t("Cancel")}
-        </button>
+        <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+        <Button size="md" variant="secondary" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
       </div>
     </div>
   );
@@ -1031,16 +1002,12 @@ function AddCourtAppearanceForm({ caseId, onSuccess }: { caseId: string; onSucce
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)}
-        className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold border border-dashed transition-colors hover:bg-(--bg-secondary)"
-        style={{ borderColor: "var(--border)", color: "var(--accent)" }}>
-        + {t("Log Court Appearance")}
-      </button>
+      <Button variant="outline" full onClick={() => setOpen(true)} className="border-dashed">+ {t("Log Court Appearance")}</Button>
     );
   }
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border p-4 space-y-3"
+    <form onSubmit={submit} className="rounded-[var(--radius-card)] border p-4 space-y-3"
       style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
       <div className="flex items-center justify-between">
         <p className="text-sm font-semibold text-(--text)">{t("Log Court Appearance")}</p>
@@ -1051,49 +1018,33 @@ function AddCourtAppearanceForm({ caseId, onSuccess }: { caseId: string; onSucce
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Date of Appearance *")}</label>
-          <input type="date" required value={date} onChange={e => setDate(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Input type="date" required value={date} onChange={e => setDate(e.target.value)} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Current Status")}</label>
-          <input value={currentStatus} onChange={e => setCurrentStatus(e.target.value)}
-            placeholder={t("e.g. Adjourned, Argued, Reserved")}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Input value={currentStatus} onChange={e => setCurrentStatus(e.target.value)}
+            placeholder={t("e.g. Adjourned, Argued, Reserved")} />
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Daily Order Brief *")}</label>
-          <textarea required value={dailyOrderBrief} onChange={e => setDailyOrderBrief(e.target.value)} rows={3}
-            placeholder={t("What the court ordered today, what was argued, who appeared…")}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none resize-y"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Textarea required value={dailyOrderBrief} onChange={e => setDailyOrderBrief(e.target.value)} rows={3}
+            placeholder={t("What the court ordered today, what was argued, who appeared…")} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Last Date of Hearing")}</label>
-          <input type="date" value={lastHearingDate} onChange={e => setLastHearingDate(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Input type="date" value={lastHearingDate} onChange={e => setLastHearingDate(e.target.value)} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Next Date of Hearing")}</label>
-          <input type="date" value={nextHearingDate} onChange={e => setNextHearingDate(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Input type="date" value={nextHearingDate} onChange={e => setNextHearingDate(e.target.value)} />
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Remarks")}</label>
-          <input value={remarks} onChange={e => setRemarks(e.target.value)}
-            placeholder={t("Optional comment")}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Input value={remarks} onChange={e => setRemarks(e.target.value)}
+            placeholder={t("Optional comment")} />
         </div>
       </div>
-      <button type="submit" disabled={saving || !dailyOrderBrief.trim()}
-        className="w-full py-2.5 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-        style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-        {saving ? t("Saving…") : t("Save Appearance")}
-      </button>
+      <Button type="submit" size="md" full loading={saving} disabled={!dailyOrderBrief.trim()}>{t("Save Appearance")}</Button>
     </form>
   );
 }
@@ -1105,6 +1056,7 @@ function FiledDateEditor({ caseId, filedDate, createdAt, canEdit, onChanged }: {
   caseId: string; filedDate?: string; createdAt: string; canEdit: boolean; onChanged: () => void;
 }) {
   const t = useT();
+  const { toast } = useToast();
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1120,17 +1072,16 @@ function FiledDateEditor({ caseId, filedDate, createdAt, canEdit, onChanged }: {
         body: JSON.stringify({ filedDate: val }),
       });
       if (r.ok) { setEditing(false); onChanged(); }
-      else { const d = await r.json().catch(() => ({})); alert((d as { error?: string }).error ?? t("Failed to update filing date.")); }
+      else { const d = await r.json().catch(() => ({})); toast((d as { error?: string }).error ?? t("Failed to update filing date."), "error"); }
     } finally { setBusy(false); }
   }
 
   if (editing) {
     return (
       <span className="inline-flex items-center gap-1.5">
-        <input type="date" value={val} onChange={(e) => setVal(e.target.value)}
-          className="px-1.5 py-0.5 text-xs rounded border" style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
-        <button type="button" onClick={save} disabled={busy || !val} className="text-xs font-bold px-1" style={{ color: "var(--accent)" }}>✓</button>
-        <button type="button" onClick={() => setEditing(false)} className="text-xs px-1 text-(--muted)">✕</button>
+        <Input type="date" value={val} onChange={(e) => setVal(e.target.value)} controlSize="sm" className="!w-auto !py-0.5 !text-xs" aria-label={t("Filing date")} />
+        <Button variant="link" size="sm" onClick={save} disabled={busy || !val}>{t("Save")}</Button>
+        <Button variant="link" size="sm" className="!text-(--muted)" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
       </span>
     );
   }
@@ -1138,9 +1089,9 @@ function FiledDateEditor({ caseId, filedDate, createdAt, canEdit, onChanged }: {
     <span className="inline-flex items-center gap-1">
       {t("Filed")} {fmtDate(effective)}
       {canEdit && (
-        <button type="button" data-tip={t("Change filing date")}
+        <button type="button" aria-label={t("Change filing date")} data-tip={t("Change filing date")}
           onClick={() => { setEditing(true); setVal(new Date(effective).toISOString().slice(0, 10)); }}
-          className="text-[11px] px-0.5 text-(--muted) hover:text-(--accent)">✎</button>
+          className="inline-flex p-0.5 rounded text-(--muted) hover:text-(--accent)"><Pencil size={11} aria-hidden /></button>
       )}
     </span>
   );
@@ -1168,6 +1119,7 @@ function CourtLevelEditor({
   onChanged: () => void;
 }) {
   const t = useT();
+  const { toast } = useToast();
   const [picking, setPicking] = useState<null | "district" | "highcourt" | "supreme" | "other">(null);
   const [courtName, setCourtName] = useState("");
   const [note, setNote] = useState("");
@@ -1189,7 +1141,7 @@ function CourtLevelEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ setCourtLevel: { toCourtType, toCourtName: courtName.trim() || undefined, note: note.trim() || undefined } }),
       });
-      if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error ?? t("Failed to change court level.")); return; }
+      if (!res.ok) { const d = await res.json().catch(() => ({})); toast((d as { error?: string }).error ?? t("Failed to change court level."), "error"); return; }
       setPicking(null); setCourtName(""); setNote("");
       onChanged();
     } finally { setBusy(false); }
@@ -1231,25 +1183,13 @@ function CourtLevelEditor({
             <span className="text-(--muted)"> {t("The workflow is kept — only the court level changes.")}</span>
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input value={courtName} onChange={(e) => setCourtName(e.target.value)}
-              placeholder={picking === "supreme" ? "Supreme Court of India" : t("Court name (optional)")}
-              className="px-2.5 py-1.5 text-xs rounded-lg border bg-(--surface) focus:outline-none focus:border-(--accent)"
-              style={{ borderColor: "var(--border)", color: "var(--text)" }} />
-            <input value={note} onChange={(e) => setNote(e.target.value)}
-              placeholder={t("Note (optional)")}
-              className="px-2.5 py-1.5 text-xs rounded-lg border bg-(--surface) focus:outline-none focus:border-(--accent)"
-              style={{ borderColor: "var(--border)", color: "var(--text)" }} />
+            <Input controlSize="sm" value={courtName} onChange={(e) => setCourtName(e.target.value)}
+              placeholder={picking === "supreme" ? "Supreme Court of India" : t("Court name (optional)")} />
+            <Input controlSize="sm" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("Note (optional)")} />
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => setLevel(picking)} disabled={busy}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-              {busy ? t("Saving…") : t("Confirm change")}
-            </button>
-            <button type="button" onClick={() => { setPicking(null); setCourtName(""); setNote(""); }}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium border" style={{ borderColor: "var(--border)", color: "var(--text)" }}>
-              {t("Cancel")}
-            </button>
+            <Button size="sm" onClick={() => setLevel(picking)} loading={busy}>{t("Confirm change")}</Button>
+            <Button size="sm" variant="outline" onClick={() => { setPicking(null); setCourtName(""); setNote(""); }}>{t("Cancel")}</Button>
           </div>
         </div>
       )}
@@ -1284,7 +1224,7 @@ function CourtPartiesSubjectCard({
                     : null;
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center gap-2"
         style={{ background: "color-mix(in srgb, var(--accent) 6%, var(--surface))", borderColor: "var(--border)" }}>
@@ -1490,16 +1430,8 @@ function PartiesEditor({
           onRemove={i => setResps(resps.filter((_, idx) => idx !== i))} />
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={save} disabled={saving}
-          className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-          style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-          {saving ? t("Saving…") : t("Save")}
-        </button>
-        <button type="button" onClick={() => { setEditing(false); setPets(petitioners); setResps(respondents); }}
-          className="px-4 py-2 rounded-xl text-sm font-semibold"
-          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-          {t("Cancel")}
-        </button>
+        <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+        <Button size="md" variant="secondary" onClick={() => { setEditing(false); setPets(petitioners); setResps(respondents); }}>{t("Cancel")}</Button>
       </div>
     </div>
   );
@@ -1524,10 +1456,8 @@ function ChipField({ label, chips, draft, onDraftChange, onCommit, onRemove }: {
           ))}
         </div>
       )}
-      <input value={draft} onChange={e => onDraftChange(e.target.value)}
+      <Input value={draft} onChange={e => onDraftChange(e.target.value)}
         placeholder={t("Type a name and press Enter")}
-        className="w-full px-3 py-2 rounded-lg border text-sm focus:outline-none"
-        style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
         onKeyDown={e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); onCommit(); } }}
         onBlur={() => { if (draft.trim()) onCommit(); }} />
     </div>
@@ -1591,20 +1521,10 @@ function ECourtLinkEditor({ caseId, value, canEdit, onChanged }: {
     <div className="sm:col-span-3">
       <label className="block text-[11px] font-semibold text-(--muted) uppercase tracking-wide mb-1">{t("e-Courts link")}</label>
       <div className="flex gap-2">
-        <input value={draft} onChange={e => setDraft(e.target.value)} type="url"
-          placeholder={t("https://services.ecourts.gov.in/…")}
-          className="flex-1 px-3 py-1.5 rounded-lg border text-sm focus:outline-none"
-          style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
-        <button type="button" onClick={save} disabled={saving}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-          style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-          {saving ? "…" : t("Save")}
-        </button>
-        <button type="button" onClick={() => setEditing(false)}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold"
-          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-          {t("Cancel")}
-        </button>
+        <Input controlSize="sm" value={draft} onChange={e => setDraft(e.target.value)} type="url"
+          placeholder={t("https://services.ecourts.gov.in/…")} className="flex-1" />
+        <Button size="sm" onClick={save} loading={saving}>{t("Save")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
       </div>
     </div>
   );
@@ -1695,7 +1615,7 @@ function LitigationTeamPanel({
   if (team.length === 0 && !canEdit) return null;
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center justify-between"
         style={{ background: "color-mix(in srgb, var(--info) 6%, var(--surface))", borderColor: "var(--border)" }}>
@@ -1750,10 +1670,7 @@ function LitigationTeamPanel({
               <button type="button" onClick={() => { setAdding(false); setQuery(""); setResults([]); }}
                 className="text-xs text-(--muted) hover:text-(--text)">{t("Cancel")}</button>
             </div>
-            <input value={query} onChange={e => setQuery(e.target.value)}
-              placeholder={t("Search by name or email…")}
-              className="w-full px-3 py-2 rounded-lg border text-sm focus:outline-none"
-              style={{ background: "var(--surface)", borderColor: "var(--border)", color: "var(--text)" }} />
+            <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Search by name or email…")} autoComplete="off" />
             {searching && <p className="text-[12px] text-(--muted)">{t("Searching…")}</p>}
             {results.length > 0 && (
               <div className="rounded-lg border overflow-hidden"
@@ -1789,23 +1706,17 @@ function LitigationTeamPanel({
  *  who created it. Requires the user to type the exact case number to confirm
  *  — the same string is sent to the server, which re-checks it before
  *  deleting (see DELETE /api/cases/[caseId]). */
-function CaseDangerZone({ caseId, caseNumber, createdBy, backHref }: {
+function CaseDangerZone({ caseId, caseNumber, createdBy, backHref, me }: {
   caseId: string; caseNumber: string; createdBy?: string; backHref: string;
+  /** Current user (from the page's single /api/users/me fetch). */
+  me: { id: string; role: string } | null;
 }) {
   const t = useT();
   const router = useRouter();
-  const [me, setMe] = useState<{ id: string; role: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-
-  useEffect(() => {
-    fetch("/api/users/me")
-      .then(r => r.json())
-      .then(d => { if (d.user) setMe({ id: String(d.user._id), role: d.user.role }); })
-      .catch(() => {});
-  }, []);
 
   if (!me) return null;
   const canDelete = me.role === "director" || me.role === "superadmin" || (createdBy != null && createdBy === me.id);
@@ -1834,7 +1745,7 @@ function CaseDangerZone({ caseId, caseNumber, createdBy, backHref }: {
   }
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ borderColor: "color-mix(in srgb, var(--error) 35%, var(--border))", background: "var(--surface)" }}>
       <div className="px-4 py-2 border-b"
         style={{ background: "var(--error-bg)", borderColor: "color-mix(in srgb, var(--error) 25%, transparent)" }}>
@@ -1847,34 +1758,20 @@ function CaseDangerZone({ caseId, caseNumber, createdBy, backHref }: {
         </p>
 
         {!open ? (
-          <button type="button" onClick={() => setOpen(true)}
-            className="px-4 py-2 rounded-xl text-sm font-semibold"
-            style={{ background: "var(--error-bg)", color: "var(--error-text)", border: "1px solid color-mix(in srgb, var(--error) 30%, transparent)" }}>
-            {t("Delete this case")}
-          </button>
+          <Button variant="dangerSoft" onClick={() => setOpen(true)} leftIcon={<Trash2 size={15} aria-hidden />}>{t("Delete this case")}</Button>
         ) : (
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-(--muted) mb-1">
                 {t("Type")} <span className="font-mono font-bold text-(--text)">{caseNumber}</span> {t("to confirm")}
               </label>
-              <input value={confirmText} onChange={e => setConfirmText(e.target.value)}
-                placeholder={caseNumber} autoComplete="off"
-                className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none"
-                style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+              <Input value={confirmText} onChange={e => setConfirmText(e.target.value)}
+                placeholder={caseNumber} autoComplete="off" />
             </div>
             {err && <p className="text-xs" style={{ color: "var(--error-text)" }}>{err}</p>}
             <div className="flex items-center gap-2">
-              <button type="button" onClick={remove} disabled={busy || confirmText.trim() !== caseNumber}
-                className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50"
-                style={{ background: "var(--error)", color: "#fff" }}>
-                {busy ? t("Deleting…") : t("Delete permanently")}
-              </button>
-              <button type="button" onClick={() => { setOpen(false); setConfirmText(""); setErr(""); }}
-                className="px-4 py-2 rounded-xl text-sm font-semibold"
-                style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                {t("Cancel")}
-              </button>
+              <Button variant="danger" onClick={remove} loading={busy} disabled={confirmText.trim() !== caseNumber}>{t("Delete permanently")}</Button>
+              <Button variant="secondary" onClick={() => { setOpen(false); setConfirmText(""); setErr(""); }}>{t("Cancel")}</Button>
             </div>
           </div>
         )}
@@ -1916,11 +1813,9 @@ function TitleEditor({ caseId, value, canEdit, onChanged }: {
       <h1 className="text-xl sm:text-2xl font-bold text-(--text) leading-tight flex items-start gap-2">
         <Translatable text={value} preLine={false} className="min-w-0" />
         {canEdit && (
-          <button type="button" onClick={() => setEditing(true)} title={t("Edit title")}
-            className="shrink-0 mt-1 text-(--muted) hover:text-(--accent) transition-colors">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-              <path d="M11.5 2.5l2 2L6 12l-2.5.5L4 10l7.5-7.5z"/>
-            </svg>
+          <button type="button" onClick={() => setEditing(true)} title={t("Edit title")} aria-label={t("Edit title")}
+            className="shrink-0 mt-1.5 p-0.5 rounded text-(--muted) hover:text-(--accent) transition-colors">
+            <Pencil size={15} aria-hidden />
           </button>
         )}
       </h1>
@@ -1929,21 +1824,11 @@ function TitleEditor({ caseId, value, canEdit, onChanged }: {
 
   return (
     <div className="space-y-2">
-      <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} autoFocus
-        className="w-full px-3 py-2 rounded-xl border text-lg font-bold focus:outline-none resize-y"
-        style={{ background: "var(--bg)", borderColor: "var(--accent)", color: "var(--text)" }} />
+      <Textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} autoFocus className="!text-lg font-bold" aria-label={t("Case title")} />
       {err && <p className="text-xs" style={{ color: "var(--error-text)" }}>{err}</p>}
       <div className="flex gap-2">
-        <button type="button" onClick={save} disabled={saving}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-          style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-          {saving ? t("Saving…") : t("Save")}
-        </button>
-        <button type="button" onClick={() => { setEditing(false); setDraft(value); setErr(""); }}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold"
-          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-          {t("Cancel")}
-        </button>
+        <Button size="sm" onClick={save} loading={saving}>{t("Save")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => { setEditing(false); setDraft(value); setErr(""); }}>{t("Cancel")}</Button>
       </div>
     </div>
   );
@@ -1955,31 +1840,51 @@ function StatusEditor({ caseId, value, canEdit, onChanged }: {
   caseId: string; value: string; canEdit: boolean; onChanged: () => void;
 }) {
   const t = useT();
+  const { toast } = useToast();
+  const askReason = useReason();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const st = STATUS_STYLE[value] ?? STATUS_STYLE.Closed;
+  const st = TONE_STYLE[toneFor("case", value)];
 
   async function change(next: string) {
     if (next === value) { setEditing(false); return; }
+    // Disposal is never a bare status flip: the server stamps a completion
+    // date, records how the matter ended and clears the calendar — so it
+    // always goes through the reason dialog and the dedicated operation.
+    let body: Record<string, unknown> = { status: next };
+    if (next === "Disposal") {
+      const reason = await askReason({
+        title: t("Mark this case as disposed / completed?"),
+        description: t("This sets the status to Disposal and records a completion date. Any upcoming hearing on the calendar is removed."),
+        placeholder: t("How did it end? (optional — e.g. mutual settlement, bail granted)"),
+        confirmLabel: t("Mark Disposed"),
+        required: false,
+      });
+      if (reason === null) { setEditing(false); return; }
+      body = { disposeCase: { reason: reason.trim() } };
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/cases/${caseId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: next }),
+        body: JSON.stringify(body),
       });
       if (res.ok) { setEditing(false); onChanged(); }
-    } finally { setSaving(false); }
+      else { const d = await res.json().catch(() => ({})); toast((d as { error?: string }).error ?? t("Failed to update status."), "error"); }
+    } catch { toast(t("Network error."), "error"); }
+    finally { setSaving(false); }
   }
 
   if (canEdit && editing) {
     return (
       <select autoFocus defaultValue={value} disabled={saving}
         onChange={e => change(e.target.value)}
-        onBlur={() => setEditing(false)}
-        className="text-xs font-semibold px-2 py-1 rounded-full border focus:outline-none"
-        style={{ background: st.bg, color: st.text, borderColor: "var(--border)" }}>
-        {STATUS_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+        onBlur={() => { if (!saving) setEditing(false); }}
+        aria-label={t("Change status")}
+        className="text-xs font-semibold px-2 py-1 rounded-full border focus:outline-none focus:ring-2 focus:ring-(--accent)/25"
+        style={{ background: st.background, color: st.color, borderColor: st.border }}>
+        {STATUS_OPTIONS.map(o => <option key={o} value={o}>{t(labelFor("case", o))}</option>)}
       </select>
     );
   }
@@ -1987,9 +1892,9 @@ function StatusEditor({ caseId, value, canEdit, onChanged }: {
   return (
     <button type="button" disabled={!canEdit} onClick={() => setEditing(true)}
       title={canEdit ? t("Change status") : undefined}
-      className={`text-xs font-semibold px-2.5 py-1 rounded-full ${canEdit ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
-      style={{ background: st.bg, color: st.text }}>
-      {value}{canEdit && " ▾"}
+      className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border ${canEdit ? "cursor-pointer hover:brightness-95" : "cursor-default"}`}
+      style={{ background: st.background, color: st.color, borderColor: st.border }}>
+      {t(labelFor("case", value))}{canEdit && <span aria-hidden>▾</span>}
     </button>
   );
 }
@@ -2006,6 +1911,7 @@ function StatusEditor({ caseId, value, canEdit, onChanged }: {
  * start (and reveal) the dedicated bail tree. */
 function StartBailTrackButton({ caseId, onChanged }: { caseId: string; onChanged: () => void }) {
   const t = useT();
+  const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   async function start() {
     setSaving(true);
@@ -2018,16 +1924,14 @@ function StartBailTrackButton({ caseId, onChanged }: { caseId: string; onChanged
       if (res.ok) onChanged();
       else {
         const d = await res.json().catch(() => ({}));
-        alert((d as { error?: string }).error ?? t("Failed to start the bail track."));
+        toast((d as { error?: string }).error ?? t("Failed to start the bail track."), "error");
       }
     } finally { setSaving(false); }
   }
   return (
-    <button type="button" onClick={start} disabled={saving}
-      className="w-full rounded-2xl border border-dashed px-4 py-3 text-sm font-medium flex items-center justify-center gap-2 hover:opacity-80 transition-opacity"
-      style={{ borderColor: "var(--border)", color: "var(--muted)", background: "var(--surface)" }}>
-      ＋ {saving ? t("Starting…") : t("Track a bail application")}
-    </button>
+    <Button variant="outline" full onClick={start} loading={saving} className="border-dashed !text-(--muted) hover:!text-(--accent)">
+      + {t("Track a bail application")}
+    </Button>
   );
 }
 
@@ -2042,13 +1946,21 @@ function DisposeButton({ caseId, status, canEdit, onChanged }: {
   caseId: string; status: string; canEdit: boolean; onChanged: () => void;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
+  const { toast } = useToast();
+  const askReason = useReason();
   const [saving, setSaving] = useState(false);
 
   if (!canEdit || FINAL_CASE_STATUSES.includes(status)) return null;
 
   async function dispose() {
+    const reason = await askReason({
+      title: t("Mark this case as disposed / completed?"),
+      description: t("This sets the status to Disposal and records a completion date. Any upcoming hearing on the calendar is removed."),
+      placeholder: t("How did it end? (optional — e.g. mutual settlement, bail granted)"),
+      confirmLabel: t("Mark Disposed"),
+      required: false,
+    });
+    if (reason === null) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/cases/${caseId}`, {
@@ -2056,48 +1968,20 @@ function DisposeButton({ caseId, status, canEdit, onChanged }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ disposeCase: { reason: reason.trim() } }),
       });
-      if (res.ok) { setOpen(false); setReason(""); onChanged(); }
+      if (res.ok) onChanged();
       else {
         const d = await res.json().catch(() => ({}));
-        alert((d as { error?: string }).error ?? t("Failed to mark the case disposed."));
+        toast((d as { error?: string }).error ?? t("Failed to mark the case disposed."), "error");
       }
-    } finally { setSaving(false); }
+    } catch { toast(t("Network error."), "error"); }
+    finally { setSaving(false); }
   }
 
   return (
-    <div className="relative">
-      <button type="button" onClick={() => setOpen(o => !o)}
-        className="text-xs font-semibold px-2.5 py-1 rounded-full cursor-pointer hover:opacity-80 inline-flex items-center gap-1"
-        style={{ background: "var(--success-bg)", color: "var(--success-text)" }}>
-        ✓ {t("Mark Disposed / Completed")}
-      </button>
-      {open && (
-        <div className="absolute z-20 bottom-full mb-2 left-1/2 -translate-x-1/2 w-72 rounded-xl border p-3 shadow-lg"
-          style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-          <p className="text-xs font-semibold mb-1" style={{ color: "var(--text)" }}>
-            {t("Mark this case as disposed / completed?")}
-          </p>
-          <p className="text-[12px] mb-2" style={{ color: "var(--muted)" }}>
-            {t("This sets the status to Disposal and records a completion date. Any upcoming hearing on the calendar is removed.")}
-          </p>
-          <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2}
-            placeholder={t("How did it end? (optional — e.g. mutual settlement, bail granted)")}
-            className="w-full text-xs rounded-lg border px-2 py-1.5 mb-2 focus:outline-none"
-            style={{ background: "var(--bg-secondary)", borderColor: "var(--border)", color: "var(--text)" }} />
-          <div className="flex items-center justify-end gap-2">
-            <button type="button" disabled={saving} onClick={() => { setOpen(false); setReason(""); }}
-              className="text-xs px-2.5 py-1 rounded-lg" style={{ color: "var(--muted)" }}>
-              {t("Cancel")}
-            </button>
-            <button type="button" disabled={saving} onClick={dispose}
-              className="text-xs font-semibold px-3 py-1 rounded-lg cursor-pointer hover:opacity-90"
-              style={{ background: "var(--success-text)", color: "white" }}>
-              {saving ? t("Saving…") : t("Mark Disposed")}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+    <Button variant="outline" onClick={dispose} loading={saving}
+      leftIcon={<CheckCircle2 size={15} aria-hidden style={{ color: "var(--success)" }} />}>
+      {t("Mark Disposed / Completed")}
+    </Button>
   );
 }
 
@@ -2179,8 +2063,6 @@ function SubjectEditor({ caseId, subject, canEdit, onChanged }: {
     );
   }
 
-  const taCls = "w-full px-3 py-2 rounded-xl border text-sm focus:outline-none resize-y";
-  const taStyle = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" };
   return (
     <div className="space-y-3 pt-3 border-t" style={{ borderColor: "var(--border)" }}>
       <div className="flex items-center justify-between">
@@ -2190,25 +2072,19 @@ function SubjectEditor({ caseId, subject, canEdit, onChanged }: {
       {err && <p className="text-xs px-2 py-1.5 rounded-lg" style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>{err}</p>}
       <div>
         <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Subject of the court (their line)")}</label>
-        <textarea value={draft.courtThey} onChange={e => setDraft(s => ({ ...s, courtThey: e.target.value }))} rows={2} className={taCls} style={taStyle} />
+        <Textarea value={draft.courtThey} onChange={e => setDraft(s => ({ ...s, courtThey: e.target.value }))} rows={2} />
       </div>
       <div>
         <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Our points")}</label>
-        <textarea value={draft.ourPoints} onChange={e => setDraft(s => ({ ...s, ourPoints: e.target.value }))} rows={2} className={taCls} style={taStyle} />
+        <Textarea value={draft.ourPoints} onChange={e => setDraft(s => ({ ...s, ourPoints: e.target.value }))} rows={2} />
       </div>
       <div>
         <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Why we believe we have a case")}</label>
-        <textarea value={draft.reason} onChange={e => setDraft(s => ({ ...s, reason: e.target.value }))} rows={2} className={taCls} style={taStyle} />
+        <Textarea value={draft.reason} onChange={e => setDraft(s => ({ ...s, reason: e.target.value }))} rows={2} />
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={save} disabled={saving}
-          className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-          style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-          {saving ? t("Saving…") : t("Save")}
-        </button>
-        <button type="button" onClick={() => setEditing(false)}
-          className="px-4 py-2 rounded-xl text-sm font-semibold"
-          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>{t("Cancel")}</button>
+        <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+        <Button size="md" variant="secondary" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
       </div>
     </div>
   );
@@ -2244,7 +2120,7 @@ function VerdictEditor({ caseId, verdict, verdictDate, canEdit, onChanged }: {
   }
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center justify-between"
         style={{ background: "color-mix(in srgb, var(--success) 8%, var(--surface))", borderColor: "var(--border)" }}>
@@ -2267,19 +2143,11 @@ function VerdictEditor({ caseId, verdict, verdictDate, canEdit, onChanged }: {
       ) : (
         <div className="px-5 py-4 space-y-3">
           {err && <p className="text-xs px-2 py-1.5 rounded-lg" style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>{err}</p>}
-          <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={4}
-            placeholder={t("Summarise the verdict / final order…")}
-            className="w-full px-3 py-2 rounded-xl border text-sm focus:outline-none resize-y"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
+          <Textarea value={draft} onChange={e => setDraft(e.target.value)} rows={4}
+            placeholder={t("Summarise the verdict / final order…")} />
           <div className="flex gap-2">
-            <button type="button" onClick={save} disabled={saving}
-              className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-              {saving ? t("Saving…") : t("Save")}
-            </button>
-            <button type="button" onClick={() => { setEditing(false); setDraft(verdict ?? ""); }}
-              className="px-4 py-2 rounded-xl text-sm font-semibold"
-              style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>{t("Cancel")}</button>
+            <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+            <Button size="md" variant="secondary" onClick={() => { setEditing(false); setDraft(verdict ?? ""); }}>{t("Cancel")}</Button>
           </div>
         </div>
       )}
@@ -2356,10 +2224,8 @@ function PersonAssignEditor({ caseId, label, field, role, person, canEdit, href,
             className="text-[11px] text-(--muted) hover:text-(--text)">{t("Cancel")}</button>
         </div>
         {err && <p className="text-[12px] mb-1" style={{ color: "var(--error-text)" }}>{err}</p>}
-        <input autoFocus value={query} onChange={e => setQuery(e.target.value)}
-          placeholder={`${t("Search")} ${t(label)}…`}
-          className="w-full px-2.5 py-1.5 rounded-lg border text-sm focus:outline-none"
-          style={{ background: "var(--surface)", borderColor: "var(--border)", color: "var(--text)" }} />
+        <Input controlSize="sm" autoFocus value={query} onChange={e => setQuery(e.target.value)}
+          placeholder={`${t("Search")} ${t(label)}…`} autoComplete="off" />
         {searching && <p className="text-[11px] text-(--muted) mt-1">{t("Searching…")}</p>}
         {results.length > 0 && (
           <div className="mt-1 rounded-lg border overflow-hidden" style={{ borderColor: "var(--border)" }}>
@@ -2467,11 +2333,9 @@ function PointOfContactCard({ caseId, poc, canEdit, onChanged }: {
     finally { setSaving(false); }
   }
 
-  const inCls = "w-full px-3 py-2 rounded-xl border text-sm focus:outline-none";
-  const inStyle = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" };
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center justify-between"
         style={{ background: "color-mix(in srgb, var(--accent) 6%, var(--surface))", borderColor: "var(--border)" }}>
@@ -2495,23 +2359,20 @@ function PointOfContactCard({ caseId, poc, canEdit, onChanged }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Contact name")}</label>
-              <input value={draft.name} onChange={e => setDraft(s => ({ ...s, name: e.target.value }))} className={inCls} style={inStyle} />
+              <Input value={draft.name} onChange={e => setDraft(s => ({ ...s, name: e.target.value }))} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Contact phone")}</label>
-              <input value={draft.phone} onChange={e => setDraft(s => ({ ...s, phone: e.target.value }))} type="tel" className={inCls} style={inStyle} />
+              <Input value={draft.phone} onChange={e => setDraft(s => ({ ...s, phone: e.target.value }))} type="tel" />
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Contact address")}</label>
-              <textarea value={draft.address} onChange={e => setDraft(s => ({ ...s, address: e.target.value }))} rows={2} className={`${inCls} resize-y`} style={inStyle} />
+              <Textarea value={draft.address} onChange={e => setDraft(s => ({ ...s, address: e.target.value }))} rows={2} />
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={save} disabled={saving}
-              className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>{saving ? t("Saving…") : t("Save")}</button>
-            <button type="button" onClick={() => setEditing(false)}
-              className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>{t("Cancel")}</button>
+            <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+            <Button size="md" variant="secondary" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
           </div>
         </div>
       )}
@@ -2558,11 +2419,9 @@ function ProjectPhaseCard({ caseId, project, phase, canChange, onChanged }: {
   }
 
   if (!project && !canChange) return null;
-  const inStyle = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" };
-  const inCls = "w-full px-3 py-2 rounded-xl border text-sm focus:outline-none";
 
   return (
-    <div className="rounded-2xl border overflow-hidden"
+    <div className="rounded-[var(--radius-card)] border overflow-hidden"
       style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
       <div className="px-4 py-2 border-b flex items-center justify-between"
         style={{ background: "color-mix(in srgb, var(--accent) 6%, var(--surface))", borderColor: "var(--border)" }}>
@@ -2591,25 +2450,22 @@ function ProjectPhaseCard({ caseId, project, phase, canChange, onChanged }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Project")}</label>
-              <select value={pid} onChange={(e) => { setPid(e.target.value); setPh(""); }} className={inCls} style={inStyle}>
+              <Select value={pid} onChange={(e) => { setPid(e.target.value); setPh(""); }}>
                 <option value="">{t("— None —")}</option>
                 {projects.map((p) => <option key={p._id} value={p._id}>{p.code} — {p.name}</option>)}
-              </select>
+              </Select>
             </div>
             <div>
               <label className="block text-xs font-semibold text-(--muted) mb-1">{t("Phase")}</label>
-              <select value={ph} onChange={(e) => setPh(e.target.value)} className={inCls} style={inStyle} disabled={!pid || phaseOpts.length === 0}>
+              <Select value={ph} onChange={(e) => setPh(e.target.value)} disabled={!pid || phaseOpts.length === 0}>
                 <option value="">{t("— None —")}</option>
                 {phaseOpts.map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
+              </Select>
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={save} disabled={saving}
-              className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>{saving ? t("Saving…") : t("Save")}</button>
-            <button type="button" onClick={() => setEditing(false)}
-              className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>{t("Cancel")}</button>
+            <Button size="md" onClick={save} loading={saving}>{t("Save")}</Button>
+            <Button size="md" variant="secondary" onClick={() => setEditing(false)}>{t("Cancel")}</Button>
           </div>
         </div>
       )}
@@ -2633,8 +2489,18 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
   const [error, setError]         = useState("");
   const [hearingDate, setHearingDate] = useState<string | undefined>();
   const [timelineKey, setTimelineKey] = useState(0);
-  const [tab, setTab] = useState<"legal" | "icp" | "review" | "finance">("legal");
   const t = useT();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const rawTab = searchParams.get("tab") ?? "";
+  const tab: TabId = (TAB_IDS as readonly string[]).includes(rawTab) ? (rawTab as TabId) : (TAB_ALIASES[rawTab] ?? "overview");
+  const setTab = (next: TabId) => {
+    const sp = new URLSearchParams(searchParams.toString());
+    if (next === "overview") sp.delete("tab"); else sp.set("tab", next);
+    const qs = sp.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
   // The current user — used to grant the case creator full edit rights on the
   // detail page regardless of their role (the server enforces the same rule).
   const [meId, setMeId] = useState<string | null>(null);
@@ -2669,7 +2535,7 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
   if (loading) return (
     <div className="space-y-5">
       <Skeleton w={140} h={11} />
-      <div className="rounded-2xl border p-5 space-y-3"
+      <div className="rounded-[var(--radius-card)] border p-5 space-y-3"
         style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
         <Skeleton w="60%" h={20} />
         <Skeleton w="35%" h={11} />
@@ -2686,11 +2552,8 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
   );
 
   if (error || !caseData) return (
-    <div className="py-16 text-center rounded-2xl border"
-      style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-      <p className="text-sm" style={{ color: "var(--error-text)" }}>{error || t("Case not found.")}</p>
-      <Link href={backHref} className="mt-3 inline-block text-sm hover:underline" style={{ color: "var(--accent)" }}>{t("← Back")}</Link>
-    </div>
+    <EmptyState icon={<Scale size={20} aria-hidden />} title={error || t("Case not found.")}
+      action={<Button variant="outline" href={backHref} leftIcon={<ArrowLeft size={14} aria-hidden />}>{backLabel}</Button>} />
   );
 
   const c  = caseData;
@@ -2703,377 +2566,127 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
   const refresh = () => { setTimelineKey(k => k + 1); fetchCase(); };
   void timelineKey; // referenced for layout consistency only
 
-  return (
-    <div className="space-y-6 pb-16">
+  const me = meId ? { id: meId, role: meRole } : null;
+  const canChangeProject = isCreator || ["director", "superadmin", "administrator"].includes(meRole);
+  // The community profile page lives under /socialworker, whose layout admits
+  // only socialworker + superadmin — so only they get the link. Others see
+  // the same tile as plain text instead of a dead link.
+  const communityHref = canManageCarePlan && c.community?._id && ["socialworker", "superadmin"].includes(meRole)
+    ? `/socialworker/community/${c.community._id}` : undefined;
 
-      {/* Breadcrumb */}
-      <nav className="flex items-center gap-2 text-sm flex-wrap">
-        {dashboardHref && (
-          <>
-            <Link href={dashboardHref}
-              className="font-medium underline underline-offset-2 transition-colors hover:opacity-80"
-              style={{ color: "var(--accent)" }}>
-              {t("Dashboard")}
-            </Link>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-3.5 h-3.5 shrink-0 text-(--muted)"><path d="M6 4l4 4-4 4"/></svg>
-          </>
-        )}
-        <Link href={backHref}
-          className="text-(--muted) hover:text-(--text) transition-colors">
-          {backLabel}
-        </Link>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-3.5 h-3.5 shrink-0 text-(--muted)"><path d="M6 4l4 4-4 4"/></svg>
-        <span className="font-mono font-semibold text-(--text)">{c.caseNumber}</span>
-      </nav>
+  // Which of the four flows to render: stored `flow` wins, else derive from
+  // the case type via the eCourts catalog, else fall back to path.
+  const caseFlow: CaseFlow = (c as { flow?: CaseFlow }).flow
+    ?? lookupECourtType(c.caseType ?? "")?.flow
+    ?? (c.path === "criminal" ? "criminal" : "writ");
 
-      {/* Main column + right rail (case discussion from chat). */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
-        <div className="space-y-6 min-w-0">
+  const docCount        = (c.documents ?? []).length;
+  const appearanceCount = (c.courtAppearances ?? []).length;
+  const diaryCount      = (c.caseDiary ?? []).length;
+  const auditCount      = (c.auditLog ?? []).length;
 
-      {/* Header */}
-      <div className="rounded-2xl border p-5 sm:p-6"
-        style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-md)" }}>
+  // Last hearing = the most recent hearing that has already happened.
+  // Sources: every logged appearance's own date, its "last hearing" field,
+  // its "next hearing" if that date has since passed, and the case-level
+  // next-hearing when it's already in the past.
+  const lastHearing = (() => {
+    const now = Date.now();
+    const candidates: number[] = [];
+    for (const a of (c.courtAppearances ?? []) as Array<{ date?: string; lastHearingDate?: string; nextHearingDate?: string }>) {
+      for (const v of [a?.date, a?.lastHearingDate, a?.nextHearingDate]) {
+        if (!v) continue;
+        const ts = new Date(v).getTime();
+        if (!isNaN(ts) && ts <= now) candidates.push(ts);
+      }
+    }
+    if (hearingDate) {
+      const ts = new Date(hearingDate).getTime();
+      if (!isNaN(ts) && ts <= now) candidates.push(ts);
+    }
+    return candidates.length ? new Date(Math.max(...candidates)) : null;
+  })();
 
-        {/* Case number banner */}
-        <div className="flex items-center gap-3 mb-3 pb-3 border-b" style={{ borderColor: "var(--border)" }}>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl"
-            style={{ background: "color-mix(in srgb,var(--accent) 10%,transparent)", border: "1px solid color-mix(in srgb,var(--accent) 25%,transparent)" }}>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--accent)" }}>
-              <path d="M3 2h7l3 3v9a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z"/>
-              <polyline points="10 2 10 5 13 5"/>
-            </svg>
-            <span className="text-sm font-bold font-mono tracking-wide" style={{ color: "var(--accent)" }}>
-              {c.caseNumber}
-            </span>
-          </div>
-          {c.courtCaseNumber && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono font-semibold"
-              title={t("Court case number")}
-              style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-              ⚖ {c.courtCaseNumber}
-            </span>
-          )}
-          {c.isPrivate && (
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full uppercase"
-              data-tip={t("Only you can see this case")}
-              style={{ background: "var(--accent-3-bg)", color: "var(--accent-3)" }}>
-              🔒 {t("Private")}
-            </span>
-          )}
-          <StatusEditor caseId={c._id} value={c.status} canEdit={canEdit} onChanged={fetchCase} />
-          <span className="text-xs px-2.5 py-1 rounded-full"
-            style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-            {c.path === "criminal" ? `⚖ ${t("Criminal")}` : `🏛 ${t("High Court")}`}
-          </span>
-          {c.status === "Disposal" && c.disposedAt && (
-            <span className="text-xs px-2.5 py-1 rounded-full"
-              title={c.disposalReason ? `${t("Reason")}: ${c.disposalReason}` : undefined}
-              style={{ background: "var(--success-bg)", color: "var(--success-text)" }}>
-              ✓ {t("Completed")} {fmtDate(c.disposedAt)}
-            </span>
-          )}
-        </div>
+  const tabItems = [
+    { id: "overview", label: t("Overview"),          icon: <Briefcase size={14} aria-hidden /> },
+    { id: "workflow", label: t("Workflow"),          icon: <GitBranch size={14} aria-hidden /> },
+    { id: "records",  label: t("Records"),           icon: <FolderOpen size={14} aria-hidden />, count: docCount + appearanceCount + diaryCount },
+    { id: "care",     label: t("Care Plan"),         icon: <HeartHandshake size={14} aria-hidden /> },
+    { id: "review",   label: t("Review & Progress"), icon: <CalendarDays size={14} aria-hidden /> },
+    { id: "finance",  label: t("Finance"),           icon: <IndianRupee size={14} aria-hidden /> },
+  ];
 
-        <div className="flex items-start justify-between gap-4 mb-4">
-          <div className="min-w-0 flex-1">
-            <TitleEditor caseId={c._id} value={c.caseTitle} canEdit={canEdit} onChanged={fetchCase} />
-            <p className="text-xs text-(--muted) mt-1">
-              <FiledDateEditor caseId={c._id} filedDate={c.filedDate} createdAt={c.createdAt} canEdit={canEdit} onChanged={fetchCase} />
-              {" · "}{t("Last updated")} {fmtDate(c.updatedAt)}
-            </p>
-          </div>
-
-          {(() => {
-            // Last hearing = the most recent hearing that has already happened.
-            // Sources: every logged appearance's own date, its "last hearing"
-            // field, its "next hearing" if that date has since passed, and the
-            // case-level next-hearing when it's already in the past.
-            const now = Date.now();
-            const candidates: number[] = [];
-            for (const a of (c.courtAppearances ?? []) as Array<{ date?: string; lastHearingDate?: string; nextHearingDate?: string }>) {
-              for (const v of [a?.date, a?.lastHearingDate, a?.nextHearingDate]) {
-                if (!v) continue;
-                const ts = new Date(v).getTime();
-                if (!isNaN(ts) && ts <= now) candidates.push(ts);
-              }
-            }
-            if (hearingDate) {
-              const ts = new Date(hearingDate).getTime();
-              if (!isNaN(ts) && ts <= now) candidates.push(ts);
-            }
-            const lastHearing = candidates.length ? new Date(Math.max(...candidates)) : null;
-            return (
-              <div className="shrink-0 flex gap-2">
-                <div className="text-right rounded-xl p-3 border"
-                  style={{ background: "var(--bg-secondary)", borderColor: "var(--border)" }}
-                  data-tip={lastHearing ? undefined : t("Log a court appearance to record past hearings")}>
-                  <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide">{t("Last Hearing")}</p>
-                  <p className="text-base font-bold mt-0.5 text-(--text)">
-                    {lastHearing ? lastHearing.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
-                  </p>
-                  <p className="text-[11px] text-(--muted)">{lastHearing ? lastHearing.getFullYear() : t("none logged")}</p>
-                </div>
-                {hearingDate && (
-                  <div className="text-right rounded-xl p-3 border"
-                    style={{ background: "color-mix(in srgb,var(--accent) 8%,transparent)", borderColor: "color-mix(in srgb,var(--accent) 25%,transparent)" }}>
-                    <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide">{t("Next Hearing")}</p>
-                    <p className="text-base font-bold mt-0.5" style={{ color: "var(--accent)" }}>
-                      {new Date(hearingDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                    </p>
-                    <p className="text-[11px] text-(--muted)">{new Date(hearingDate).getFullYear()}</p>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-
-        {/* Parties row. Social workers (and director/superadmin viewing this
-            via the SW UI) get a clickable Community tile that opens the full
-            community-member detail page — profile, cases, care plans, history
-            — without leaving the case context. Other roles see the same tile
-            as plain text since they don't have access to that page. */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Community + Social Worker can be assigned (or changed / cleared)
-              after registration — both are often created/linked later. The
-              lead litigation member is managed in the Litigation Team panel. */}
-          <PersonAssignEditor
-            caseId={c._id} label="Victim/Client" field="community" role="community"
-            person={c.community} canEdit={canEdit}
-            href={canManageCarePlan && c.community?._id ? `/socialworker/community/${c.community._id}` : undefined}
-            onChanged={fetchCase} />
-          <div className="rounded-xl p-3 border" style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-            <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide mb-1">{t("Litigation Member")}</p>
-            {c.litigationMember
-              ? <>
-                  <p className="text-sm font-semibold text-(--text)"><Translatable text={c.litigationMember.name} preLine={false} /></p>
-                  <p className="text-xs text-(--muted)">{c.litigationMember.email}</p>
-                </>
-              : <p className="text-xs text-(--muted) italic">{t("Not assigned")}</p>}
-          </div>
-          <PersonAssignEditor
-            caseId={c._id} label="Social Worker" field="socialWorker" role="socialworker"
-            person={c.socialWorker} canEdit={canEdit} onChanged={fetchCase} />
-        </div>
-
-        {/* Hearing date editor (litigation only) */}
-        {canEdit && (
-          <div className="mt-4 pt-4 border-t" style={{ borderColor: "var(--border)" }}>
-            <p className="text-xs font-semibold text-(--muted) uppercase tracking-wide mb-2">{t("Update Next Hearing Date")}</p>
-            <UpdateHearingForm
-              caseId={c._id}
-              current={hearingDate}
-              onSuccess={(d) => setHearingDate(d + "T00:00:00.000Z")}
-            />
-          </div>
-        )}
+  /* Overview — who / where / what: court & parties, project, contact, team,
+     intake facts and court details. Also hosts the danger zone. */
+  const overviewPane = (
+    <div className="space-y-4">
+      <CourtPartiesSubjectCard caseId={c._id} caseData={c} canEdit={canEdit} onChanged={fetchCase} />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        <ProjectPhaseCard caseId={c._id} project={c.project} phase={c.projectPhase} canChange={canChangeProject} onChanged={fetchCase} />
+        <PointOfContactCard caseId={c._id} poc={c.pointOfContact} canEdit={canEdit} onChanged={fetchCase} />
       </div>
-
-      {/* The detail cards (court/parties, point of contact, project & funding,
-          litigation team, cheatcodes, enquiry, case management) used to stack
-          here and overwhelm the page. They now live inside the tabs below:
-          legal-management cards under "Legal Progress", funding under "Finance". */}
-
-      {/* Tab nav — graphic segmented control */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl border"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-        {([
-          ["legal",   "⚖️", "Legal Progress"],
-          ["icp",     "🧑‍⚕️", "Care Plan"],
-          ["review",  "🗓️", "Review & Progress"],
-          ["finance", "💰", "Finance"],
-        ] as const).map(([k, icon, label]) => {
-          const sel = tab === k;
-          return (
-            <button key={k} type="button" onClick={() => setTab(k)}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-xl text-xs font-semibold transition-all"
-              style={{
-                background: sel ? "var(--accent)" : "transparent",
-                color: sel ? "var(--accent-contrast)" : "var(--muted)",
-                boxShadow: sel ? "var(--shadow-sm)" : "none",
-              }}>
-              <span className="text-lg leading-none">{icon}</span>
-              <span className="text-center leading-tight">{t(label)}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {tab === "icp" ? (
-        c.community?._id ? (
-          <IcpForm caseId={c._id} canEdit={canManageCarePlan} caseNumber={c.caseNumber} caseTitle={c.caseTitle} />
-        ) : (
-          <p className="text-sm text-(--muted) px-1">{t("No community member linked to this case yet.")}</p>
-        )
-      ) : tab === "review" ? (
-        <div className="space-y-4">
-          <CaseReviewSection caseId={c._id} caseCreatedAt={c.createdAt} caseStatus={c.status} />
-          <CaseReviewMeetings caseId={c._id} creatorId={c.createdBy ? String(c.createdBy) : undefined} />
-        </div>
-      ) : tab === "finance" ? (
-        <div className="space-y-4">
-          {/* Project & funding-phase this case is filed under. */}
-          <ProjectPhaseCard
-            caseId={c._id}
-            project={c.project}
-            phase={c.projectPhase}
-            canChange={isCreator || ["director", "superadmin", "administrator"].includes(meRole)}
-            onChanged={fetchCase}
-          />
-          <CaseFinanceTab caseId={c._id} />
-        </div>
-      ) : (
-        <LegalProgressBlock />
-      )}
-
+      <LitigationTeamPanel caseId={c._id} caseData={c} canEdit={canEdit} onChanged={fetchCase} />
+      <EnquirySummary caseId={c._id} enquiry={c.enquiry} district={c.district} causeTitle={c.causeTitle}
+        canEdit={canEdit} onChanged={fetchCase} />
+      <CaseManagementSection caseId={c._id} caseData={c} canEdit={canEdit} onChanged={fetchCase} />
       {/* Permanent deletion — only rendered for director / superadmin or the
-          case creator (gated inside the component via /api/users/me). */}
-      <CaseDangerZone caseId={c._id} caseNumber={c.caseNumber} createdBy={c.createdBy} backHref={backHref} />
-        </div>
-
-        {/* Right rail — case discussion (chat) with the cheatcode / strategy
-            notes pinned right below it. */}
-        <aside className="space-y-4">
-          <CaseChatPanel caseId={caseId} />
-          <CaseCheatcodes caseId={c._id} comments={c.caseComments ?? []} onChanged={fetchCase} />
-        </aside>
-      </div>
+          case creator (gated inside the component). */}
+      <CaseDangerZone caseId={c._id} caseNumber={c.caseNumber} createdBy={c.createdBy} backHref={backHref} me={me} />
     </div>
   );
 
-  function LegalProgressBlock() {
-    // Build the ordered stage list for the stepper. Each entry surfaces
-    // whether the stage is "done" so the stepper can compute current
-    // position + which buttons to enable. We deliberately keep this list
-    // in render scope so a state mutation (after PATCH + re-fetch) reflows
-    // through naturally.
-    const stages = c.path === "criminal"
-      ? [
-          { id: "fir",         label: "FIR Filed",         done: Boolean(c.criminalPath?.firFiled),
-            at: c.criminalPath?.firDoc?.uploadedAt },
-          { id: "chargesheet", label: "Chargesheet Filed", done: Boolean(c.criminalPath?.chargesheetFiled),
-            at: c.criminalPath?.chargesheetDate },
-          { id: "charges",     label: "Charges Framed",    done: Boolean(c.criminalPath?.chargesFramed) },
-          { id: "verdict",     label: "Verdict",           done: Boolean(c.criminalPath?.verdictDate),
-            at: c.criminalPath?.verdictDate },
-        ]
-      : [
-          { id: "petitionFiled",       label: "Petition Filed",        done: Boolean(c.highCourtPath?.petitionFiled?.filed),
-            at: c.highCourtPath?.petitionFiled?.filedAt },
-          { id: "supportingAffidavit", label: "Supporting Affidavit",  done: Boolean(c.highCourtPath?.supportingAffidavit?.filed),
-            at: c.highCourtPath?.supportingAffidavit?.filedAt },
-          { id: "admission",           label: "Admission",             done: Boolean(c.highCourtPath?.admission?.filed),
-            at: c.highCourtPath?.admission?.filedAt },
-          { id: "counterAffidavit",    label: "Counter Affidavit",     done: Boolean(c.highCourtPath?.counterAffidavit?.filed),
-            at: c.highCourtPath?.counterAffidavit?.filedAt },
-          { id: "rejoinder",           label: "Rejoinder",             done: Boolean(c.highCourtPath?.rejoinder?.filed),
-            at: c.highCourtPath?.rejoinder?.filedAt },
-          { id: "pleaClose",           label: "Plea Close",            done: Boolean(c.highCourtPath?.pleaClose?.filed),
-            at: c.highCourtPath?.pleaClose?.filedAt },
-          { id: "inducement",          label: "Inducement",            done: Boolean(c.highCourtPath?.inducement?.filed),
-            at: c.highCourtPath?.inducement?.filedAt },
-        ];
-
-    void stages; // stages computed for legacy reference; the workflow graph
-                  // is now the single source of truth — clicking a stage
-                  // node toggles the same boolean the stepper used to.
-
-    const docCount        = (c.documents ?? []).length;
-    const appearanceCount = (c.courtAppearances ?? []).length;
-    const diaryCount      = (c.caseDiary ?? []).length;
-    const auditCount      = (c.auditLog ?? []).length;
-
+  /* Workflow — the stage graph is the single source of truth for stages.
+     Clicking any mappable node toggles its done-ness. */
+  const workflowPane = (() => {
+    // A bail matter is a dedicated Bail Application (BA / ABA) case type.
+    // For those, the bail tree IS the case workflow.
+    const isBailType = /^(BA|ABA)$/i.test(c.caseType ?? "") || /bail/i.test(c.caseType ?? "");
+    const bailIsPrimary = c.path === "criminal" && isBailType;
+    // On other criminal cases bail is OPTIONAL — only show the bail track
+    // once it's actually been started (so cases that never need bail don't
+    // get a stray tree). A small opt-in button lets the team start it.
+    const bailStarted = !!c.criminalPath?.bailTrack?.bailApplied
+      || !!c.criminalPath?.bailTrack?.bailDecision;
+    const showSecondaryBail = c.path === "criminal" && !isBailType && bailStarted;
+    const showStartBail = c.path === "criminal" && !isBailType && !bailStarted && canEdit;
+    const crimProp = c.criminalPath as unknown as React.ComponentProps<typeof CaseWorkflowGraph>["criminalPath"];
+    const pinned = (c.caseComments ?? []).filter(n => n.pinned).map(n => ({ _id: n._id, text: n.text, byName: n.byName }));
     return (
       <div className="space-y-4">
-        {/* Case context cards — moved out of the always-visible header so the
-            top of the page stays clean. They live here under Legal Progress. */}
-        <CourtPartiesSubjectCard caseId={c._id} caseData={c} canEdit={canEdit} onChanged={fetchCase} />
-        {/* Which project (grant / programme, e.g. GBV, Fellowship) funds this
-            case — dropdown editable by the creator or director+. */}
-        <ProjectPhaseCard
+        <CaseWorkflowGraph
+          path={c.path}
+          flow={bailIsPrimary ? "criminal" : caseFlow}
+          courtType={c.courtType}
+          bailMatter={bailIsPrimary}
+          criminalPath={crimProp}
+          highCourtPath={c.highCourtPath as unknown as React.ComponentProps<typeof CaseWorkflowGraph>["highCourtPath"]}
+          firFiled={c.criminalPath?.firFiled}
+          createdAt={c.filedDate ?? c.createdAt}
+          canEdit={canEdit}
           caseId={c._id}
-          project={c.project}
-          phase={c.projectPhase}
-          canChange={isCreator || ["director", "superadmin", "administrator"].includes(meRole)}
-          onChanged={fetchCase}
+          stageMarks={(c as { stageMarks?: Record<string, string> }).stageMarks}
+          pinnedNotes={pinned}
+          onChanged={refresh}
         />
-        <PointOfContactCard caseId={c._id} poc={c.pointOfContact} canEdit={canEdit} onChanged={fetchCase} />
-        <LitigationTeamPanel caseId={c._id} caseData={c} canEdit={canEdit} onChanged={fetchCase} />
-        {/* Cheatcode / strategy notes now live in the right rail beside the case
-            discussion (see the <aside> above), not here. */}
-        <EnquirySummary caseId={c._id} enquiry={c.enquiry} district={c.district} causeTitle={c.causeTitle}
-          canEdit={canEdit} onChanged={fetchCase} />
-        <CaseManagementSection caseId={c._id} caseData={c} canEdit={canEdit} onChanged={fetchCase} />
-
-        {/* FIR alert (chargesheet timer) — keep visible, it's a deadline. */}
-        <FirAlert caseData={c} />
-
-        {/* Workflow graph is the single source of truth for stages.
-            Clicking any mappable node (FIR / Chargesheet / Charges / Verdict
-            for criminal; each step for HC) toggles its done-ness. The old
-            standalone stepper + duplicate timeline are gone. */}
-        {(() => {
-          // A bail matter is a dedicated Bail Application (BA / ABA) case type.
-          // For those, the bail tree IS the case workflow.
-          const isBailType = /^(BA|ABA)$/i.test(c.caseType ?? "") || /bail/i.test(c.caseType ?? "");
-          const bailIsPrimary = c.path === "criminal" && isBailType;
-          // On other criminal cases bail is OPTIONAL — only show the bail track
-          // once it's actually been started (so cases that never need bail don't
-          // get a stray tree). A small opt-in button below lets the team start
-          // it when a bail application is filed.
-          const bailStarted = !!c.criminalPath?.bailTrack?.bailApplied
-            || !!c.criminalPath?.bailTrack?.bailDecision;
-          const showSecondaryBail = c.path === "criminal" && !isBailType && bailStarted;
-          const showStartBail = c.path === "criminal" && !isBailType && !bailStarted && canEdit;
-          const crimProp = c.criminalPath as unknown as React.ComponentProps<typeof CaseWorkflowGraph>["criminalPath"];
-          // Which of the four flows to render: stored `flow` wins, else derive
-          // from the case type via the eCourts catalog, else fall back to path.
-          const caseFlow: CaseFlow = (c as { flow?: CaseFlow }).flow
-            ?? lookupECourtType(c.caseType ?? "")?.flow
-            ?? (c.path === "criminal" ? "criminal" : "writ");
-          return (
-            <>
-              <CaseWorkflowGraph
-                path={c.path}
-                flow={bailIsPrimary ? "criminal" : caseFlow}
-                courtType={c.courtType}
-                bailMatter={bailIsPrimary}
-                criminalPath={crimProp}
-                highCourtPath={c.highCourtPath as unknown as React.ComponentProps<typeof CaseWorkflowGraph>["highCourtPath"]}
-                firFiled={c.criminalPath?.firFiled}
-                createdAt={c.filedDate ?? c.createdAt}
-                canEdit={canEdit}
-                caseId={c._id}
-                stageMarks={(c as { stageMarks?: Record<string, string> }).stageMarks}
-                pinnedNotes={(c.caseComments ?? []).filter(n => n.pinned).map(n => ({ _id: n._id, text: n.text, byName: n.byName }))}
-                onChanged={refresh}
-              />
-              {showSecondaryBail && (
-                <CaseWorkflowGraph
-                  path="criminal"
-                  flow="criminal"
-                  bailMatter
-                  criminalPath={crimProp}
-                  firFiled={c.criminalPath?.firFiled}
-                  createdAt={c.filedDate ?? c.createdAt}
-                  canEdit={canEdit}
-                  caseId={c._id}
-                  stageMarks={(c as { stageMarks?: Record<string, string> }).stageMarks}
-                  onChanged={refresh}
-                />
-              )}
-              {showStartBail && <StartBailTrackButton caseId={c._id} onChanged={refresh} />}
-            </>
-          );
-        })()}
+        {showSecondaryBail && (
+          <CaseWorkflowGraph
+            path="criminal"
+            flow="criminal"
+            bailMatter
+            criminalPath={crimProp}
+            firFiled={c.criminalPath?.firFiled}
+            createdAt={c.filedDate ?? c.createdAt}
+            canEdit={canEdit}
+            caseId={c._id}
+            stageMarks={(c as { stageMarks?: Record<string, string> }).stageMarks}
+            onChanged={refresh}
+          />
+        )}
+        {showStartBail && <StartBailTrackButton caseId={c._id} onChanged={refresh} />}
 
         {/* High Court 4-stage tracker + named document slots. Shown for the
             Writ flow AND for any case whose CURRENT level is the High Court
             (the tree above follows the court-level pills the same way). */}
-        {(c.courtType === "highcourt"
-          || ((c as { flow?: CaseFlow }).flow
-            ?? lookupECourtType(c.caseType ?? "")?.flow
-            ?? (c.path === "criminal" ? "criminal" : "writ")) === "writ") && (
+        {(c.courtType === "highcourt" || caseFlow === "writ") && (
           <HighCourtStagesAndDocs caseId={c._id} caseData={c} canEdit={canEdit} onChanged={refresh} />
         )}
 
@@ -3083,70 +2696,221 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
             canEdit={canEdit} onChanged={refresh} />
         )}
 
-        {/* Documents — visible to everyone; editors get upload + rename/delete. */}
-        <CollapsibleSection
-          title={t("Documents")}
-          badge={docCount > 0 ? <CountPill n={docCount} /> : null}
-          defaultOpen={docCount > 0}>
-          <div className="space-y-4">
-            <CaseDocsList
-              caseId={c._id}
-              docs={c.documents ?? []}
-              canEdit={canEdit}
-              onChanged={refresh}
-            />
-            {canEdit && (
-              <CaseDocsUpload caseId={c._id} caseType={c.path} onUploaded={refresh} />
-            )}
-          </div>
-        </CollapsibleSection>
-
-        {/* Court appearances — per-hearing structured log. */}
-        <CollapsibleSection
-          title={t("Court appearances")}
-          badge={appearanceCount > 0 ? <CountPill n={appearanceCount} /> : null}
-          defaultOpen={true}>
-          <CourtAppearancesSection
-            caseId={c._id}
-            appearances={c.courtAppearances ?? []}
-            canEdit={canEdit}
-            onChanged={refresh}
-          />
-        </CollapsibleSection>
-
-        {/* Case Diary — chronological notes the field team adds while
-            working a case. Editors get the inline AddDiaryForm; everyone
-            else sees the entries read-only. */}
-        <CollapsibleSection
-          title={t("Case diary")}
-          badge={diaryCount > 0 ? <CountPill n={diaryCount} /> : null}
-          defaultOpen={true}>
-          <DiaryList entries={c.caseDiary ?? []} />
-          {canEdit && <AddDiaryForm caseId={c._id} onSuccess={refresh} />}
-        </CollapsibleSection>
-
-        {/* Activity / audit log — who changed what, when. Lets multiple
-            people working on the case see each other's progress without
-            cross-checking the change history manually. */}
-        <CollapsibleSection
-          title={t("Activity log")}
-          badge={auditCount > 0 ? <CountPill n={auditCount} /> : null}
-          defaultOpen={false}
-          description={t("Every change to this case — stage flips, document uploads, status updates — is recorded here with the user who did it.")}>
-          <CaseAuditLog entries={c.auditLog ?? []} />
-        </CollapsibleSection>
-
-        {/* Finaliser — sits at the very bottom of the case so it's the last
-            action after reviewing everything above. Hidden once the case is
-            already in a final state. */}
+        {/* Finaliser — the last action after reviewing the workflow. Hidden
+            once the case is already in a final state. */}
         {canEdit && !FINAL_CASE_STATUSES.includes(c.status) && (
-          <div className="pt-2 flex justify-center items-center gap-3 flex-wrap">
+          <div className="pt-2 flex justify-center">
             <DisposeButton caseId={c._id} status={c.status} canEdit={canEdit} onChanged={fetchCase} />
           </div>
         )}
       </div>
     );
-  }
+  })();
+
+  /* Records — documents, hearings, diary and the audit trail. */
+  const recordsPane = (
+    <div className="space-y-4">
+      <CollapsibleSection
+        title={t("Documents")}
+        badge={docCount > 0 ? <CountPill n={docCount} /> : null}
+        defaultOpen={docCount > 0}>
+        <div className="space-y-4">
+          <CaseDocsList caseId={c._id} docs={c.documents ?? []} canEdit={canEdit} onChanged={refresh} />
+          {canEdit && <CaseDocsUpload caseId={c._id} caseType={c.path} onUploaded={refresh} />}
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title={t("Court appearances")}
+        badge={appearanceCount > 0 ? <CountPill n={appearanceCount} /> : null}
+        defaultOpen={true}>
+        <CourtAppearancesSection caseId={c._id} appearances={c.courtAppearances ?? []} canEdit={canEdit} onChanged={refresh} />
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title={t("Case diary")}
+        badge={diaryCount > 0 ? <CountPill n={diaryCount} /> : null}
+        defaultOpen={true}>
+        <DiaryList entries={c.caseDiary ?? []} />
+        {canEdit && <AddDiaryForm caseId={c._id} onSuccess={refresh} />}
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title={t("Activity log")}
+        badge={auditCount > 0 ? <CountPill n={auditCount} /> : null}
+        defaultOpen={false}
+        description={t("Every change to this case — stage flips, document uploads, status updates — is recorded here with the user who did it.")}>
+        <CaseAuditLog entries={c.auditLog ?? []} />
+      </CollapsibleSection>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6 pb-16">
+
+      {/* Breadcrumb */}
+      <nav aria-label={t("Breadcrumb")} className="flex items-center gap-1.5 text-sm flex-wrap">
+        {dashboardHref && (
+          <>
+            <Link href={dashboardHref} className="text-(--muted) hover:text-(--accent) transition-colors">{t("Dashboard")}</Link>
+            <ChevronRight size={14} aria-hidden className="shrink-0 text-(--muted-2)" />
+          </>
+        )}
+        <Link href={backHref} className="text-(--muted) hover:text-(--accent) transition-colors">{backLabel}</Link>
+        <ChevronRight size={14} aria-hidden className="shrink-0 text-(--muted-2)" />
+        <span className="font-mono font-semibold text-(--text)">{c.caseNumber}</span>
+      </nav>
+
+      {/* Main column + right rail (case discussion from chat). */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+        <div className="space-y-5 min-w-0">
+
+          {/* Header */}
+          <div className="rounded-[var(--radius-card)] border p-4 sm:p-6 space-y-4"
+            style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-md)" }}>
+
+            {/* Identity strip — one home for the case's numbers and state.
+                The internal JMI number leads; the court's number sits beside
+                it; everything wraps on narrow screens. */}
+            <div className="flex items-center gap-2 flex-wrap pb-3 border-b" style={{ borderColor: "var(--border)" }}>
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-control)] text-sm font-bold font-mono tracking-wide"
+                style={{ background: "var(--accent-subtle)", color: "var(--accent)", border: "1px solid var(--accent-muted)" }}>
+                <FileText size={14} aria-hidden />{c.caseNumber}
+              </span>
+              {c.courtCaseNumber && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] text-xs font-mono font-semibold"
+                  title={t("Court case number")} style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
+                  <Scale size={12} aria-hidden />{c.courtCaseNumber}
+                </span>
+              )}
+              <StatusEditor caseId={c._id} value={c.status} canEdit={canEdit} onChanged={fetchCase} />
+              <span className="text-xs px-2.5 py-1 rounded-full" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
+                {c.path === "criminal" ? t("Criminal") : t("High Court")}
+              </span>
+              {c.isPrivate && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full uppercase"
+                  data-tip={t("Only you can see this case")}
+                  style={{ background: "var(--accent-3-bg)", color: "var(--accent-3)" }}>
+                  <Lock size={11} aria-hidden />{t("Private")}
+                </span>
+              )}
+              {c.status === "Disposal" && c.disposedAt && (
+                <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full"
+                  title={c.disposalReason ? `${t("Reason")}: ${c.disposalReason}` : undefined}
+                  style={{ background: "var(--success-bg)", color: "var(--success-text)" }}>
+                  <CheckCircle2 size={12} aria-hidden />{t("Completed")} {fmtDate(c.disposedAt)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <TitleEditor caseId={c._id} value={c.caseTitle} canEdit={canEdit} onChanged={fetchCase} />
+                <p className="text-xs text-(--muted) mt-1">
+                  <FiledDateEditor caseId={c._id} filedDate={c.filedDate} createdAt={c.createdAt} canEdit={canEdit} onChanged={fetchCase} />
+                  {" · "}{t("Last updated")} {fmtDate(c.updatedAt)}
+                </p>
+              </div>
+              <div className="shrink-0 grid grid-cols-2 gap-2 md:flex"
+                data-tip={lastHearing ? undefined : t("Log a court appearance to record past hearings")}>
+                <HearingTile label={t("Last Hearing")} date={lastHearing} emptyHint={t("none logged")} />
+                {hearingDate && <HearingTile label={t("Next Hearing")} date={new Date(hearingDate)} accent />}
+              </div>
+            </div>
+
+            {/* People. Community + Social Worker can be assigned (or changed /
+                cleared) after registration — both are often created/linked
+                later. The lead litigation member is managed in the
+                Litigation Team panel on the Overview tab. */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <PersonAssignEditor
+                caseId={c._id} label="Victim/Client" field="community" role="community"
+                person={c.community} canEdit={canEdit} href={communityHref} onChanged={fetchCase} />
+              <div className="rounded-xl p-3 border" style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
+                <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide mb-1">{t("Litigation Member")}</p>
+                {c.litigationMember
+                  ? <>
+                      <p className="text-sm font-semibold text-(--text)"><Translatable text={c.litigationMember.name} preLine={false} /></p>
+                      <p className="text-xs text-(--muted) truncate">{c.litigationMember.email}</p>
+                    </>
+                  : <p className="text-xs text-(--muted) italic">{t("Not assigned")}</p>}
+              </div>
+              <PersonAssignEditor
+                caseId={c._id} label="Social Worker" field="socialWorker" role="socialworker"
+                person={c.socialWorker} canEdit={canEdit} onChanged={fetchCase} />
+            </div>
+
+            {/* Hearing date editor (editors only) */}
+            {canEdit && (
+              <div className="pt-4 border-t" style={{ borderColor: "var(--border)" }}>
+                <p className="text-xs font-semibold text-(--muted) uppercase tracking-wide mb-2">{t("Update Next Hearing Date")}</p>
+                <UpdateHearingForm
+                  caseId={c._id}
+                  current={hearingDate}
+                  onSuccess={(d) => setHearingDate(d + "T00:00:00.000Z")}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* FIR alert (chargesheet timer) — a deadline, so it stays visible
+              above the tabs rather than inside one. */}
+          <FirAlert caseData={c} />
+
+          {/* Section tabs — addressed by ?tab= so dashboards can deep-link. */}
+          <Tabs items={tabItems} value={tab} onChange={(id) => setTab(id as TabId)} ariaLabel={t("Case sections")} className="w-full" />
+
+          {tab === "overview" && overviewPane}
+          {tab === "workflow" && workflowPane}
+          {tab === "records"  && recordsPane}
+          {tab === "care" && (
+            c.community?._id ? (
+              <IcpForm caseId={c._id} canEdit={canManageCarePlan} caseNumber={c.caseNumber} caseTitle={c.caseTitle} />
+            ) : (
+              <EmptyState size="sm" icon={<HeartHandshake size={18} aria-hidden />}
+                title={t("No community member linked to this case yet.")}
+                description={canEdit ? t("Assign a victim/client in the header to start a care plan.") : undefined} />
+            )
+          )}
+          {tab === "review" && (
+            <div className="space-y-4">
+              <CaseReviewSection caseId={c._id} caseCreatedAt={c.createdAt} caseStatus={c.status} />
+              <CaseReviewMeetings caseId={c._id} creatorId={c.createdBy ? String(c.createdBy) : undefined} />
+            </div>
+          )}
+          {tab === "finance" && (
+            <div className="space-y-4">
+              {/* Project attribution is edited once, on the Overview tab. */}
+              {(c.project || canChangeProject) && (
+                <p className="text-xs text-(--muted) px-1">
+                  {t("Project")}:{" "}
+                  {c.project
+                    ? <><span className="font-mono font-semibold text-(--text)">{c.project.code}</span> · {c.project.name}{c.projectPhase ? ` · ${c.projectPhase}` : ""}</>
+                    : <span className="italic">{t("Not assigned to a project yet.")}</span>}
+                  {canChangeProject && (
+                    <>
+                      {" — "}
+                      <button type="button" onClick={() => setTab("overview")} className="underline underline-offset-2 hover:text-(--accent)">
+                        {t("change on Overview")}
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+              <CaseFinanceTab caseId={c._id} />
+            </div>
+          )}
+        </div>
+
+        {/* Right rail — case discussion (chat) with the cheatcode / strategy
+            notes pinned right below it. */}
+        <aside className="space-y-4 min-w-0">
+          <CaseChatPanel caseId={caseId} />
+          <CaseCheatcodes caseId={c._id} comments={c.caseComments ?? []} onChanged={fetchCase} />
+        </aside>
+      </div>
+    </div>
+  );
 }
 
 /** Small pill rendering a count badge in a section header. */
@@ -3167,9 +2931,10 @@ function CaseDocsList({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const t = useT();
+  const confirmDialog = useConfirm();
 
   if (!docs.length) {
-    return <p className="text-sm text-(--muted) px-1 pb-1">{t("No documents attached yet.")}</p>;
+    return <EmptyState size="sm" icon={<FileText size={18} aria-hidden />} title={t("No documents attached yet.")} />;
   }
 
   async function startEdit(doc: DocMeta) {
@@ -3197,7 +2962,13 @@ function CaseDocsList({
   }
 
   async function deleteDoc(docId: string) {
-    if (!confirm("Delete this document from the case? This cannot be undone.")) return;
+    const ok = await confirmDialog({
+      title: t("Delete this document?"),
+      description: t("It will be removed from the case. This cannot be undone."),
+      confirmLabel: t("Delete"),
+      danger: true,
+    });
+    if (!ok) return;
     setDeletingId(docId); setErr("");
     try {
       const res = await fetch(`/api/cases/${caseId}`, {
@@ -3224,34 +2995,16 @@ function CaseDocsList({
           <div key={docId}
             className="rounded-xl border px-3 py-2.5 flex items-start gap-3"
             style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-            {/* File icon */}
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-4 h-4 mt-0.5 shrink-0 text-(--muted)">
-              <path d="M3 2h7l3 3v9a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z"/>
-              <polyline points="10 2 10 5 13 5"/>
-            </svg>
+            <FileText size={16} aria-hidden className="mt-0.5 shrink-0 text-(--muted)" />
 
             <div className="flex-1 min-w-0">
               {isEditing ? (
                 <div className="flex items-center gap-2">
-                  <input
-                    autoFocus
-                    value={editLabel}
-                    onChange={e => setEditLabel(e.target.value)}
+                  <Input controlSize="sm" autoFocus value={editLabel} onChange={e => setEditLabel(e.target.value)}
                     onKeyDown={e => { if (e.key === "Enter") saveEdit(docId); if (e.key === "Escape") setEditingId(null); }}
-                    className="flex-1 px-2 py-1 rounded-lg border text-sm"
-                    style={{ background: "var(--surface)", borderColor: "var(--accent)", color: "var(--text)" }}
-                    maxLength={200}
-                  />
-                  <button onClick={() => saveEdit(docId)} disabled={isSaving}
-                    className="text-xs font-semibold px-2.5 py-1 rounded-lg disabled:opacity-60"
-                    style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-                    {isSaving ? "…" : t("Save")}
-                  </button>
-                  <button onClick={() => setEditingId(null)}
-                    className="text-xs font-semibold px-2.5 py-1 rounded-lg"
-                    style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                    {t("Cancel")}
-                  </button>
+                    className="flex-1" maxLength={200} aria-label={t("Document label")} />
+                  <Button size="sm" onClick={() => saveEdit(docId)} loading={isSaving}>{t("Save")}</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setEditingId(null)}>{t("Cancel")}</Button>
                 </div>
               ) : (
                 <a href={doc.url} target="_blank" rel="noopener noreferrer"
@@ -3267,16 +3020,8 @@ function CaseDocsList({
 
             {canEdit && !isEditing && (
               <div className="flex items-center gap-1 shrink-0">
-                <button onClick={() => startEdit(doc)}
-                  className="text-[12px] px-2 py-1 rounded-lg hover:opacity-80 transition-opacity"
-                  style={{ background: "var(--info-bg)", color: "var(--info-text)" }}>
-                  {t("Rename")}
-                </button>
-                <button onClick={() => deleteDoc(docId)} disabled={isDeleting}
-                  className="text-[12px] px-2 py-1 rounded-lg hover:opacity-80 transition-opacity disabled:opacity-50"
-                  style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
-                  {isDeleting ? "…" : t("Delete")}
-                </button>
+                <Button size="sm" variant="ghost" onClick={() => startEdit(doc)} leftIcon={<Pencil size={13} aria-hidden />}>{t("Rename")}</Button>
+                <Button size="sm" variant="dangerSoft" onClick={() => deleteDoc(docId)} loading={isDeleting} leftIcon={<Trash2 size={13} aria-hidden />}>{t("Delete")}</Button>
               </div>
             )}
           </div>
@@ -3300,7 +3045,7 @@ function CountPill({ n }: { n: number }) {
 function DiaryList({ entries }: { entries: Array<{ _id: string; date: string; findings: string }> }) {
   const t = useT();
   if (!entries.length) {
-    return <p className="text-sm text-(--muted) px-1">{t("No diary entries yet.")}</p>;
+    return <EmptyState size="sm" icon={<CalendarDays size={18} aria-hidden />} title={t("No diary entries yet.")} />;
   }
   // Newest first — matches the audit log convention.
   const sorted = [...entries].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());

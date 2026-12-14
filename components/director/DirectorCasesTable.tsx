@@ -1,9 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ChevronDown, Download, Printer } from "lucide-react";
 import { useT } from "@/components/i18n/LanguageProvider";
+import Button from "@/components/ui/Button";
+import Badge, { StatusBadge } from "@/components/ui/Badge";
+import EmptyState from "@/components/ui/EmptyState";
+import DataList, { type Column } from "@/components/ui/DataList";
+import FilterBar, { FilterSelect } from "@/components/ui/FilterBar";
+import Popover from "@/components/ui/Popover";
+import { useToast } from "@/components/ui/ToastProvider";
+import { TONE_STYLE, toneFor } from "@/lib/status-tones";
+import { downloadCsv } from "@/lib/csv";
 
 export interface CaseRow {
   id: string;
@@ -30,28 +40,24 @@ export interface CaseRow {
   nextHearingISO?: string;
 }
 
-const STATUS_STYLE: Record<string, { bg: string; text: string }> = {
-  Open:      { bg: "var(--info-bg)",      text: "var(--info-text)"    },
-  Pending:   { bg: "var(--warning-bg)",   text: "var(--warning-text)" },
-  Escalated: { bg: "var(--error-bg)",     text: "var(--error-text)"   },
-  Disposal:  { bg: "var(--success-bg)",   text: "var(--success-text)" },
-  Withdrawn: { bg: "var(--bg-secondary)", text: "var(--muted)"        },
-  Closed:    { bg: "var(--bg-secondary)", text: "var(--muted)"        },
-  Dismissed: { bg: "var(--error-bg)",     text: "var(--error-text)"   },
-};
-
 const fmtDate = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 type SortKey = "recent" | "number" | "title" | "place" | "lawyer" | "hearing";
 
-const BATCH = 2000;
+/** Rows rendered per "Load next" click. Filters, sort and exports always
+ *  operate on the full filtered set — only rendering is batched. */
+const BATCH = 150;
 
 export default function DirectorCasesTable({ cases, advocates }: { cases: CaseRow[]; advocates?: { id: string; name: string }[] }) {
   const t = useT();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { toast } = useToast();
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("all");
+  // Status is URL-synced (`?status=Open`) so the summary tiles above can deep-link into the list.
+  const status = searchParams.get("status") ?? "all";
   const [place, setPlace] = useState("all");
   const [court, setCourt] = useState("all");
   const [lawyer, setLawyer] = useState("all");
@@ -61,6 +67,12 @@ export default function DirectorCasesTable({ cases, advocates }: { cases: CaseRo
   const [openPicker, setOpenPicker] = useState<string | null>(null);
   // Optimistic per-case assignment overrides so a tick/untick shows instantly.
   const [override, setOverride] = useState<Record<string, string[]>>({});
+
+  function setStatus(next: string) {
+    const sp = new URLSearchParams(searchParams.toString());
+    if (next === "all") sp.delete("status"); else sp.set("status", next);
+    router.replace(`${pathname}${sp.size ? `?${sp}` : ""}`, { scroll: false });
+  }
 
   const assignedFor = (c: CaseRow) => override[c.id] ?? c.lawyerIds;
 
@@ -75,7 +87,7 @@ export default function DirectorCasesTable({ cases, advocates }: { cases: CaseRo
       if (res.ok) router.refresh();
       else {
         const d = await res.json().catch(() => ({}));
-        alert(d.error ?? t("Failed."));
+        toast(d.error ?? t("Failed."), "error");
         setOverride((o) => { const n = { ...o }; delete n[caseId]; return n; }); // roll back
       }
     } finally { setSaving(null); }
@@ -128,26 +140,14 @@ export default function DirectorCasesTable({ cases, advocates }: { cases: CaseRo
   }, [cases, q, status, place, court, lawyer, sort]);
 
   const visible = filtered.slice(0, shown);
+  const activeFilters = [status, place, court, lawyer].filter((v) => v !== "all").length;
 
   // ── Exports ─────────────────────────────────────────────────────────
   function exportCsv() {
     const headers = ["JMI Number", "Court Case No.", "Title", "Type", "Status", "Place (District)", "Court", "Lawyer", "Community", "Last Hearing", "Next Hearing"];
-    const esc = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [
-      headers.map(esc).join(","),
-      ...filtered.map((c) =>
-        [c.caseNumber, c.courtNumber, c.title, c.path === "criminal" ? "Criminal" : "High Court", c.status, c.district, c.court, c.lawyer, c.community, fmtDate(c.lastHearingISO), fmtDate(c.nextHearingISO)]
-          .map((v) => esc(String(v ?? ""))).join(",")
-      ),
-    ];
-    // BOM so Excel reads UTF-8 (Hindi/Devanagari) correctly.
-    const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `janman-cases-${filtered.length}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`janman-cases-${filtered.length}`, headers, filtered.map((c) =>
+      [c.caseNumber, c.courtNumber, c.title, c.path === "criminal" ? "Criminal" : "High Court", c.status, c.district, c.court, c.lawyer, c.community, fmtDate(c.lastHearingISO), fmtDate(c.nextHearingISO)]
+    ));
   }
 
   function exportPdf() {
@@ -184,191 +184,145 @@ export default function DirectorCasesTable({ cases, advocates }: { cases: CaseRo
     w.document.close();
   }
 
-  const selectCls = "px-2.5 py-2 rounded-lg border text-xs focus:outline-none";
-  const selectStyle = { background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" } as React.CSSProperties;
+  // ── Cells shared by the table and the mobile card ───────────────────
+  const identity = (c: CaseRow) => (
+    <div className="min-w-0">
+      <Link href={`/director/cases/${c.id}`} className="text-sm font-semibold text-(--text) hover:text-(--accent) transition-colors line-clamp-2">
+        {c.title}
+      </Link>
+      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+        {/* Court-assigned number is the primary identifier; the internal JMI
+            tracker number is shown muted alongside. */}
+        <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
+          title={c.courtNumber ? t("Court case number") : undefined}
+          style={{ background: "var(--accent-subtle)", color: "var(--accent)" }}>
+          {c.courtNumber || c.caseNumber || "—"}
+        </span>
+        {c.courtNumber && c.caseNumber && (
+          <span className="text-[12px] font-mono px-1.5 py-0.5 rounded" title="Janman tracker no."
+            style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
+            {c.caseNumber}
+          </span>
+        )}
+        {c.isExisting && <Badge tone="warning">{t("Existing")}</Badge>}
+      </div>
+      {c.currentStep && <p className="text-[12px] text-(--muted) italic mt-0.5 line-clamp-1">{c.currentStep}</p>}
+    </div>
+  );
+
+  const hearings = (c: CaseRow) => (
+    <div className="text-xs space-y-0.5">
+      {c.nextHearingISO
+        ? <p className="font-semibold" style={{ color: "var(--accent)" }}>{fmtDate(c.nextHearingISO)}</p>
+        : <p className="text-(--muted)">—</p>}
+      {c.lastHearingISO && <p className="text-(--muted)">{t("Last")}: {fmtDate(c.lastHearingISO)}</p>}
+    </div>
+  );
+
+  const advocateCell = (c: CaseRow) =>
+    advocates && advocates.length > 0 ? (
+      <AdvocatePicker
+        advocates={advocates}
+        value={assignedFor(c)}
+        open={openPicker === c.id}
+        saving={saving === c.id}
+        onToggleOpen={() => setOpenPicker((p) => (p === c.id ? null : c.id))}
+        onClose={() => setOpenPicker(null)}
+        onChange={(ids) => setAdvocates(c.id, ids)}
+      />
+    ) : (
+      <span className="text-xs text-(--text)">{c.lawyers.join(", ") || <span className="text-(--muted) italic">{t("Unassigned")}</span>}</span>
+    );
+
+  const actions = (c: CaseRow) => (
+    <div className="flex items-center gap-1">
+      <Button href={`/director/cases/${c.id}`} size="sm" variant="secondary">{t("View")}</Button>
+      <Button href={`/director/assign?caseId=${c.id}`} size="sm" variant="ghost">{t("Reassign")}</Button>
+    </div>
+  );
+
+  const columns: Column<CaseRow>[] = [
+    { key: "case", header: t("Case"), cell: identity, className: "min-w-64" },
+    { key: "where", header: t("Place / Court"), cell: (c) => (
+      <div className="text-xs">
+        <p className="text-(--text)">{c.district !== "—" ? c.district : "—"}</p>
+        {c.court && <p className="text-(--muted) line-clamp-1">{c.court}</p>}
+        <p className="text-(--muted)">{c.path === "criminal" ? t("Criminal") : t("HC")}{c.community ? ` · ${c.community}` : ""}</p>
+      </div>
+    ) },
+    { key: "hearing", header: t("Next hearing"), cell: hearings, className: "whitespace-nowrap" },
+    { key: "lawyer", header: t("Advocates"), cell: advocateCell },
+    { key: "status", header: t("Status"), cell: (c) => <StatusBadge domain="case" value={c.status} /> },
+    { key: "actions", header: <span className="sr-only">{t("Actions")}</span>, cell: actions, align: "right", className: "whitespace-nowrap" },
+  ];
 
   return (
     <div className="space-y-3">
-      {/* Controls — row 1: search + export */}
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search cases…")}
-          className="flex-1 min-w-44 px-3 py-2 rounded-lg border text-sm focus:outline-none"
-          style={selectStyle} />
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={exportCsv}
-            className="px-3 py-2 rounded-lg text-xs font-semibold border transition-colors hover:bg-(--bg-secondary)"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}>
-            ⬇ {t("Excel")}
-          </button>
-          <button type="button" onClick={exportPdf}
-            className="px-3 py-2 rounded-lg text-xs font-semibold border transition-colors hover:bg-(--bg-secondary)"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}>
-            ⬇ {t("PDF")}
-          </button>
-        </div>
-      </div>
+      <FilterBar
+        search={{ value: q, onChange: setQ, placeholder: t("Search cases…") }}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={exportCsv} leftIcon={<Download size={14} aria-hidden />} disabled={filtered.length === 0}>{t("Excel")}</Button>
+            <Button variant="outline" size="sm" onClick={exportPdf} leftIcon={<Printer size={14} aria-hidden />} disabled={filtered.length === 0}>{t("PDF")}</Button>
+          </>
+        }
+        onClear={() => { setLawyer("all"); setPlace("all"); setCourt("all"); setStatus("all"); }}
+        activeCount={activeFilters}
+        summary={<>{t("Showing")} {Math.min(shown, filtered.length)} {t("of")} {filtered.length}{filtered.length !== cases.length && <> · {t("filtered from")} {cases.length}</>}</>}
+      >
+        <FilterSelect label={t("Advocate")} value={lawyer} onChange={setLawyer} allLabel={t("All advocates")} options={lawyers} />
+        <FilterSelect label={t("District")} value={place} onChange={setPlace} allLabel={t("All districts")} options={places} />
+        <FilterSelect label={t("Court")} value={court} onChange={setCourt} allLabel={t("All courts")} options={courts} className="min-w-44" />
+        <FilterSelect label={t("Status")} value={status} onChange={setStatus} allLabel={t("All statuses")} options={statuses.map((s) => ({ value: s, label: t(s) }))} />
+        <FilterSelect label={t("Sort by")} value={sort} onChange={(v) => setSort(v as SortKey)} className="ml-auto" options={[
+          { value: "lawyer",  label: t("Advocate") },
+          { value: "recent",  label: t("Recent") },
+          { value: "hearing", label: t("Next hearing") },
+          { value: "number",  label: t("Case number") },
+          { value: "title",   label: t("Title") },
+          { value: "place",   label: t("District") },
+        ]} />
+      </FilterBar>
 
-      {/* Controls — row 2: filters (advocate · district · court · status) + sort */}
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <Filter label={t("Advocate")} value={lawyer} onChange={setLawyer} allLabel={t("All advocates")} options={lawyers} cls={selectCls} style={selectStyle} />
-        <Filter label={t("District")} value={place} onChange={setPlace} allLabel={t("All districts")} options={places} cls={selectCls} style={selectStyle} />
-        <Filter label={t("Court")} value={court} onChange={setCourt} allLabel={t("All courts")} options={courts} cls={selectCls} style={selectStyle} />
-        <Filter label={t("Status")} value={status} onChange={setStatus} allLabel={t("All statuses")} options={statuses} cls={selectCls} style={selectStyle} translateOpts />
-        <div className="flex flex-col gap-1 ml-auto">
-          <span className="text-[11px] uppercase tracking-wide text-(--muted) font-semibold">{t("Sort by")}</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className={selectCls} style={selectStyle}>
-            <option value="lawyer">{t("Advocate")}</option>
-            <option value="recent">{t("Recent")}</option>
-            <option value="hearing">{t("Next hearing")}</option>
-            <option value="number">{t("Case number")}</option>
-            <option value="title">{t("Title")}</option>
-            <option value="place">{t("District")}</option>
-          </select>
-        </div>
-        {(lawyer !== "all" || place !== "all" || court !== "all" || status !== "all") && (
-          <button type="button" onClick={() => { setLawyer("all"); setPlace("all"); setCourt("all"); setStatus("all"); }}
-            className="text-xs font-medium hover:underline self-end pb-2" style={{ color: "var(--accent)" }}>
-            {t("Clear filters")}
-          </button>
+      <DataList<CaseRow>
+        rows={visible}
+        columns={columns}
+        rowKey={(c) => c.id}
+        rowAccent={(c) => TONE_STYLE[toneFor("case", c.status)].color}
+        empty={<EmptyState title={t("No cases match these filters.")} />}
+        card={(c) => (
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              {identity(c)}
+              <StatusBadge domain="case" value={c.status} className="shrink-0" />
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+              <div><dt className="text-(--muted)">{t("District")}</dt><dd className="text-(--text)">{c.district}</dd></div>
+              <div><dt className="text-(--muted)">{t("Next hearing")}</dt><dd>{hearings(c)}</dd></div>
+              {c.court && <div className="col-span-2"><dt className="text-(--muted)">{t("Court")}</dt><dd className="text-(--text)">{c.court}</dd></div>}
+              {c.community && <div className="col-span-2"><dt className="text-(--muted)">{t("Victim/Client")}</dt><dd className="text-(--text)">{c.community}</dd></div>}
+              <div className="col-span-2"><dt className="text-(--muted) mb-1">{t("Advocates")}</dt><dd>{advocateCell(c)}</dd></div>
+            </dl>
+            {actions(c)}
+          </div>
         )}
-      </div>
-
-      <p className="text-xs text-(--muted)">
-        {t("Showing")} {Math.min(shown, filtered.length)} {t("of")} {filtered.length}
-        {filtered.length !== cases.length && <> · {t("filtered from")} {cases.length}</>}
-      </p>
-
-      {filtered.length === 0 ? (
-        <div className="py-12 text-center rounded-2xl border" style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-          <p className="text-sm text-(--muted)">{t("No cases match these filters.")}</p>
-        </div>
-      ) : (
-        <div className="rounded-2xl border overflow-hidden" style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-          <div className="grid grid-cols-[1fr_auto_auto_auto_auto] px-5 py-3 border-b text-xs font-semibold text-(--muted) uppercase tracking-wide"
-            style={{ borderColor: "var(--border)", background: "var(--bg-secondary)" }}>
-            <span>{t("Case")}</span>
-            <span className="px-3 text-center">{t("Type")}</span>
-            <span className="px-3 text-center">{t("Lawyer")}</span>
-            <span className="px-3 text-center">{t("Status")}</span>
-            <span className="px-3 text-center">{t("Actions")}</span>
-          </div>
-          <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-            {visible.map((c) => {
-              const st = STATUS_STYLE[c.status] ?? STATUS_STYLE.Closed;
-              return (
-                <div key={c.id} className="grid grid-cols-[1fr_auto_auto_auto_auto] items-center px-5 py-3 transition-colors hover:bg-(--bg)"
-                  style={{ borderLeft: `4px solid ${st.text}` }}>
-                  <Link href={`/director/cases/${c.id}`} className="min-w-0 group">
-                    {/* Title first, then the case number BELOW it. */}
-                    <p className="text-sm font-semibold text-(--text) truncate group-hover:text-(--accent) transition-colors">
-                      {c.title}
-                    </p>
-                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                      {/* Court-assigned number is the primary identifier; the
-                          internal JMI tracker number is shown muted alongside. */}
-                      <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
-                        title={c.courtNumber ? t("Court case number") : undefined}
-                        style={{ background: "color-mix(in srgb,var(--accent) 10%,transparent)", color: "var(--accent)" }}>
-                        {(c.courtNumber || c.caseNumber || "—")}
-                      </span>
-                      {c.courtNumber && c.caseNumber && (
-                        <span className="text-[12px] font-mono px-1.5 py-0.5 rounded"
-                          title="Janman tracker no."
-                          style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
-                          {c.caseNumber}
-                        </span>
-                      )}
-                      {c.isExisting && (
-                        <span className="text-[11px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded"
-                          style={{ background: "var(--warning-bg)", color: "var(--warning-text)" }}>
-                          {t("Existing")}
-                        </span>
-                      )}
-                      {c.district && c.district !== "—" && (
-                        <span className="text-[12px] text-(--muted)">📍 {c.district}</span>
-                      )}
-                    </div>
-                    {/* Hearing dates — just below the location. */}
-                    {(c.lastHearingISO || c.nextHearingISO) && (
-                      <p className="text-[12px] text-(--muted) mt-0.5 flex flex-wrap gap-x-3">
-                        {c.lastHearingISO && <span>{t("Last hearing")}: {fmtDate(c.lastHearingISO)}</span>}
-                        {c.nextHearingISO && <span className="font-medium" style={{ color: "var(--accent)" }}>{t("Next hearing")}: {fmtDate(c.nextHearingISO)}</span>}
-                      </p>
-                    )}
-                    {c.currentStep && <p className="text-[12px] text-(--muted) italic mt-0.5 line-clamp-1">{c.currentStep}</p>}
-                    <p className="text-xs text-(--muted) mt-0.5">{c.community || "—"}</p>
-                  </Link>
-
-                  <span className="px-3 text-xs text-(--muted)">{c.path === "criminal" ? t("Criminal") : t("HC")}</span>
-                  {advocates && advocates.length > 0 ? (
-                    <div className="mx-3" onClick={(e) => e.stopPropagation()}>
-                      <AdvocatePicker
-                        advocates={advocates}
-                        value={assignedFor(c)}
-                        open={openPicker === c.id}
-                        saving={saving === c.id}
-                        onToggleOpen={() => setOpenPicker((p) => (p === c.id ? null : c.id))}
-                        onClose={() => setOpenPicker(null)}
-                        onChange={(ids) => setAdvocates(c.id, ids)}
-                      />
-                    </div>
-                  ) : (
-                    <span className="px-3 text-xs text-(--text)">{c.lawyers.join(", ") || <span className="text-(--muted) italic">{t("Unassigned")}</span>}</span>
-                  )}
-                  <span className="mx-3 text-xs font-semibold px-2.5 py-0.5 rounded-full" style={{ background: st.bg, color: st.text }}>{c.status}</span>
-
-                  <div className="flex items-center gap-1 pl-3">
-                    <Link href={`/director/cases/${c.id}`} className="px-2.5 py-1 rounded-lg text-xs font-medium"
-                      style={{ color: "var(--accent)", background: "color-mix(in srgb,var(--accent) 8%,transparent)" }}>{t("View")}</Link>
-                    <Link href={`/director/assign?caseId=${c.id}`} className="px-2.5 py-1 rounded-lg text-xs font-medium"
-                      style={{ color: "var(--muted)", background: "var(--bg-secondary)" }}>{t("Reassign")}</Link>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      />
 
       {filtered.length > shown && (
         <div className="text-center">
-          <button type="button" onClick={() => setShown((s) => s + BATCH)}
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold border transition-colors hover:bg-(--bg-secondary)"
-            style={{ borderColor: "var(--border)", color: "var(--text)", background: "var(--surface)" }}>
+          <Button variant="outline" onClick={() => setShown((s) => s + BATCH)}>
             {t("Load next")} {Math.min(BATCH, filtered.length - shown)} {t("of")} {filtered.length - shown} {t("remaining")}
-          </button>
+          </Button>
         </div>
       )}
-    </div>
-  );
-}
-
-/** A labelled filter dropdown (declutters the toolbar). */
-function Filter({ label, value, onChange, allLabel, options, cls, style, translateOpts }: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  allLabel: string;
-  options: string[];
-  cls: string;
-  style: React.CSSProperties;
-  translateOpts?: boolean;
-}) {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[11px] uppercase tracking-wide text-(--muted) font-semibold">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={cls} style={style}>
-        <option value="all">{allLabel}</option>
-        {options.map((o) => <option key={o} value={o}>{translateOpts ? t(o) : o}</option>)}
-      </select>
     </div>
   );
 }
 
 /** Multi-select advocate picker — a button + checkbox popover. Ticking assigns
  *  a lawyer to the case, unticking removes them. The whole set is saved in one
- *  call, and everyone ticked can see the case in their own list. */
+ *  call, and everyone ticked can see the case in their own list. The panel is
+ *  portal-rendered so it is never clipped by the table. */
 function AdvocatePicker({ advocates, value, open, saving, onToggleOpen, onClose, onChange }: {
   advocates: { id: string; name: string }[];
   value: string[];
@@ -379,42 +333,46 @@ function AdvocatePicker({ advocates, value, open, saving, onToggleOpen, onClose,
   onChange: (ids: string[]) => void;
 }) {
   const t = useT();
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [filter, setFilter] = useState("");
   const nameById = useMemo(() => new Map(advocates.map((a) => [a.id, a.name])), [advocates]);
   const names = value.map((id) => nameById.get(id)).filter(Boolean) as string[];
   const label = names.length === 0
     ? t("Unassigned")
     : names.length <= 2 ? names.join(", ") : `${names.length} ${t("advocates")}`;
+  const shown = useMemo(() => {
+    const n = filter.trim().toLowerCase();
+    return n ? advocates.filter((a) => a.name.toLowerCase().includes(n)) : advocates;
+  }, [advocates, filter]);
 
   function toggle(id: string) {
     onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   }
 
   return (
-    <div className="relative">
-      <button type="button" onClick={onToggleOpen} disabled={saving}
-        className="px-2.5 py-1 rounded-lg border text-xs w-40 truncate disabled:opacity-50 flex items-center justify-between gap-1"
-        style={{ background: "var(--bg)", borderColor: "var(--border)", color: names.length ? "var(--text)" : "var(--muted)" }}
+    <>
+      <button ref={anchor} type="button" onClick={() => { if (open) setFilter(""); onToggleOpen(); }} disabled={saving}
+        aria-haspopup="dialog" aria-expanded={open}
+        className="h-8 px-2.5 rounded-[var(--radius-control)] border border-(--border) bg-(--bg) text-xs w-full md:w-44 flex items-center justify-between gap-1 disabled:opacity-50 hover:border-(--accent) transition-colors"
+        style={{ color: names.length ? "var(--text)" : "var(--muted)" }}
         title={t("Assign advocates")}>
         <span className="truncate">{saving ? t("Saving…") : label}</span>
-        <span className="text-(--muted) shrink-0">▾</span>
+        <ChevronDown size={14} aria-hidden className="text-(--muted) shrink-0" />
       </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={onClose} aria-hidden />
-          <div className="absolute right-0 z-50 mt-1 w-56 max-h-72 overflow-auto rounded-xl border p-1"
-            style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,.25)" }}>
-            {advocates.length === 0 ? (
-              <p className="px-2.5 py-2 text-xs text-(--muted)">{t("No advocates")}</p>
-            ) : advocates.map((a) => (
-              <label key={a.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-xs hover:bg-(--bg-secondary)"
-                style={{ color: "var(--text)" }}>
-                <input type="checkbox" checked={value.includes(a.id)} onChange={() => toggle(a.id)} />
-                <span className="truncate">{a.name}</span>
-              </label>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
+      <Popover anchorRef={anchor} open={open} onClose={() => { setFilter(""); onClose(); }} align="end" widthClass="w-64" title={t("Assign advocates")}>
+        {advocates.length > 8 && (
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("Filter…")} autoFocus
+            className="w-full mb-1 px-2.5 py-1.5 text-xs rounded-lg border border-(--border) bg-(--bg) text-(--text) focus:outline-none focus:border-(--accent)" />
+        )}
+        {shown.length === 0 ? (
+          <p className="px-2.5 py-2 text-xs text-(--muted)">{t("No advocates")}</p>
+        ) : shown.map((a) => (
+          <label key={a.id} className="flex items-center gap-2 px-2.5 py-2 rounded-lg cursor-pointer text-sm sm:text-xs hover:bg-(--bg-secondary) text-(--text)">
+            <input type="checkbox" checked={value.includes(a.id)} onChange={() => toggle(a.id)} className="accent-(--accent)" />
+            <span className="truncate">{a.name}</span>
+          </label>
+        ))}
+      </Popover>
+    </>
   );
 }

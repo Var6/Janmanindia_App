@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { CheckCircle2, CircleAlert, Clock, FolderOpen, Scale, XCircle } from "lucide-react";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import Case from "@/models/Case";
@@ -7,17 +9,22 @@ import NoDBBanner from "@/components/shared/NoDBBanner";
 import CreateCaseForm from "@/components/shared/CreateCaseForm";
 import CreateClientButton from "@/components/shared/CreateClientButton";
 import PageHeader from "@/components/ui/PageHeader";
+import StatCard from "@/components/ui/StatCard";
+import StatGrid from "@/components/dashboard/StatGrid";
+import EmptyState from "@/components/ui/EmptyState";
+import { SkeletonTable } from "@/components/ui/Skeleton";
 import DirectorCasesTable, { type CaseRow } from "@/components/director/DirectorCasesTable";
+import { toneFor } from "@/lib/status-tones";
 import { getServerT, getServerLang } from "@/lib/i18n-server";
 import { translateTitles } from "@/lib/translate-batch-server";
 
-const STAT_COLORS: Record<string, { card: string; num: string; label: string }> = {
-  Open:      { card: "var(--info-bg)",      num: "var(--info-text)",    label: "var(--info-text)"    },
-  Pending:   { card: "var(--warning-bg)",   num: "var(--warning-text)", label: "var(--warning-text)" },
-  Escalated: { card: "var(--error-bg)",     num: "var(--error-text)",   label: "var(--error-text)"   },
-  Closed:    { card: "var(--bg-secondary)", num: "var(--muted)",        label: "var(--muted)"        },
-  Dismissed: { card: "var(--error-bg)",     num: "var(--error-text)",   label: "var(--error-text)"   },
-};
+const STATUS_TILES = [
+  { status: "Open",      icon: <FolderOpen size={18} /> },
+  { status: "Pending",   icon: <Clock size={18} /> },
+  { status: "Escalated", icon: <CircleAlert size={18} /> },
+  { status: "Closed",    icon: <CheckCircle2 size={18} /> },
+  { status: "Dismissed", icon: <XCircle size={18} /> },
+] as const;
 
 export default async function AdminCasesPage() {
   const session = await getSessionFromCookies();
@@ -93,34 +100,27 @@ export default async function AdminCasesPage() {
     <div className="space-y-6">
       {!dbOk && <NoDBBanner />}
 
-      <PageHeader icon="⚖️" title={t("All Cases")}
+      <PageHeader icon={<Scale size={24} />} title={t("All Cases")}
         subtitle={`${cases.length} ${t("total cases across all litigation members.")}`}>
         <CreateClientButton />
-        <CreateCaseForm />
+        <CreateCaseForm detailHrefBase="/director/cases" />
       </PageHeader>
 
-      {/* Status summary */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {["Open", "Pending", "Escalated", "Closed", "Dismissed"].map((s) => {
-          const sc = STAT_COLORS[s];
-          return (
-            <div key={s} className="p-3.5 rounded-2xl border text-center"
-              style={{ background: sc.card, borderColor: `color-mix(in srgb,${sc.num} 20%,transparent)` }}>
-              <p className="text-2xl font-bold" style={{ color: sc.num }}>{byStatus[s] ?? 0}</p>
-              <p className="text-xs mt-0.5 font-medium" style={{ color: sc.label }}>{t(s)}</p>
-            </div>
-          );
-        })}
-      </div>
+      {/* Status summary — each tile deep-links the table's status filter. */}
+      <StatGrid cols={5}>
+        {STATUS_TILES.map(({ status, icon }) => (
+          <StatCard key={status} label={t(status)} value={byStatus[status] ?? 0} icon={icon}
+            tone={toneFor("case", status)} href={`/director/cases?status=${status}`} />
+        ))}
+      </StatGrid>
 
       {cases.length === 0 ? (
-        <div className="py-16 text-center rounded-2xl border"
-          style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-          <p className="text-3xl mb-2">⚖️</p>
-          <p className="text-sm text-(--muted)">{dbOk ? t("No cases in the system yet.") : t("Connect database.")}</p>
-        </div>
+        <EmptyState icon={<Scale size={20} />}
+          title={dbOk ? t("No cases in the system yet.") : t("Connect database.")} />
       ) : (
-        <DirectorCasesTable cases={rows} advocates={advocates} />
+        <Suspense fallback={<SkeletonTable rows={8} />}>
+          <DirectorCasesTable cases={rows} advocates={advocates} />
+        </Suspense>
       )}
     </div>
   );

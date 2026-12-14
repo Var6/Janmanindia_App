@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import mongoose from "mongoose";
+import { BadgeCheck, Scale } from "lucide-react";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import Case from "@/models/Case";
@@ -9,17 +10,13 @@ import NoDBBanner from "@/components/shared/NoDBBanner";
 import CreateCaseForm from "@/components/shared/CreateCaseForm";
 import CreateClientButton from "@/components/shared/CreateClientButton";
 import PageHeader from "@/components/ui/PageHeader";
-import ExportCasesButton from "@/components/shared/ExportCasesButton";
+import Button from "@/components/ui/Button";
+import Section from "@/components/ui/Section";
+import { Card } from "@/components/ui/Card";
+import { SkeletonTable } from "@/components/ui/Skeleton";
+import SwCasesList, { type SwCaseRow } from "@/components/socialworker/SwCasesList";
 import { getServerT, getServerLang } from "@/lib/i18n-server";
 import { translateTitles } from "@/lib/translate-batch-server";
-
-const STATUS_STYLE: Record<string, { bg: string; text: string }> = {
-  Open:      { bg: "var(--info-bg)",    text: "var(--info-text)"    },
-  Escalated: { bg: "var(--error-bg)",   text: "var(--error-text)"   },
-  Pending:   { bg: "var(--warning-bg)", text: "var(--warning-text)" },
-  Closed:    { bg: "var(--bg-secondary)", text: "var(--muted)"      },
-  Dismissed: { bg: "var(--error-bg)",   text: "var(--error-text)"   },
-};
 
 export default async function SWCasesPage() {
   const session = await getSessionFromCookies();
@@ -50,137 +47,76 @@ export default async function SWCasesPage() {
   // Batch-translate case titles once (server-side, cached).
   const tt = await translateTitles(cases.map((c) => c.caseTitle), await getServerLang());
 
+  const rows: SwCaseRow[] = cases.map((c) => ({
+    id: String(c._id),
+    caseNumber: c.caseNumber ?? "",
+    courtNumber: c.courtCaseNumber ?? "",
+    title: tt(c.caseTitle),
+    status: c.status,
+    path: c.path,
+    district: c.district ?? "",
+    court: c.courtName ?? "",
+    community: (c.community as unknown as { name?: string } | null)?.name ?? "",
+    lawyer: (c.litigationMember as unknown as { name?: string } | null)?.name ?? "",
+    hearingISO: c.nextHearingDate ? new Date(c.nextHearingDate).toISOString() : undefined,
+  }));
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {!dbOk && <NoDBBanner />}
 
-      <PageHeader icon="⚖️" title={t("Cases")}
+      <PageHeader icon={<Scale size={24} />} title={t("Cases")}
         subtitle={t("Assigned cases, ID verifications, and case creation.")}>
         <CreateClientButton />
-        <CreateCaseForm />
+        <CreateCaseForm detailHrefBase="/socialworker/cases" />
       </PageHeader>
 
-      {/* ID Verification Queue */}
+      {/* ID verification queue — the same two POST forms per member as before. */}
       {pendingVerifications.length > 0 && (
-        <section className="rounded-2xl overflow-hidden border"
-          style={{ background: "var(--warning-bg)", borderColor: "color-mix(in srgb,var(--warning) 30%,transparent)" }}>
-          <div className="px-5 py-3 border-b flex items-center gap-2"
-            style={{ borderColor: "color-mix(in srgb,var(--warning) 25%,transparent)" }}>
-            <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: "var(--warning)" }} />
-            <h2 className="font-semibold text-sm" style={{ color: "var(--warning-text)" }}>
-              {t("ID Verification Queue")} ({pendingVerifications.length})
-            </h2>
-          </div>
-          <div className="divide-y" style={{ borderColor: "color-mix(in srgb,var(--warning) 15%,transparent)" }}>
-            {pendingVerifications.map((u) => (
-              <div key={String(u._id)} className="px-5 py-3 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-medium text-(--text)">{u.name}</p>
-                  <p className="text-xs text-(--muted)">{u.email} · {u.communityProfile?.govtIdType}</p>
-                </div>
-                <div className="flex gap-2 shrink-0">
-                  <form method="POST" action="/api/users/verify-id">
-                    <input type="hidden" name="userId" value={String(u._id)} />
-                    <input type="hidden" name="status" value="verified" />
-                    <button type="submit"
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-opacity hover:opacity-80"
-                      style={{ background: "var(--success)", color: "#fff" }}>
-                      {t("Verify")}
-                    </button>
-                  </form>
-                  <form method="POST" action="/api/users/verify-id">
-                    <input type="hidden" name="userId" value={String(u._id)} />
-                    <input type="hidden" name="status" value="rejected" />
-                    <button type="submit"
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-opacity hover:opacity-80"
-                      style={{ background: "var(--error-bg)", color: "var(--error-text)", border: "1px solid color-mix(in srgb,var(--error) 30%,transparent)" }}>
-                      {t("Reject")}
-                    </button>
-                  </form>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+        <Section title={t("ID Verification Queue")}
+          badge={<span className="rounded-full px-1.5 text-[11px] leading-4 font-bold" style={{ background: "var(--warning-bg)", color: "var(--warning-text)" }}>{pendingVerifications.length}</span>}>
+          <Card padding="none" className="overflow-hidden">
+            <ul className="divide-y divide-(--border)">
+              {pendingVerifications.map((u) => (
+                <li key={String(u._id)} className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 flex items-start gap-3">
+                    <span className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--warning-bg)", color: "var(--warning-text)" }}>
+                      <BadgeCheck size={16} aria-hidden />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-(--text) truncate">{u.name}</p>
+                      <p className="text-xs text-(--muted) truncate">{u.email}{u.communityProfile?.govtIdType ? ` · ${u.communityProfile.govtIdType}` : ""}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <form method="POST" action="/api/users/verify-id">
+                      <input type="hidden" name="userId" value={String(u._id)} />
+                      <input type="hidden" name="status" value="verified" />
+                      <Button type="submit" size="sm">{t("Verify")}</Button>
+                    </form>
+                    <form method="POST" action="/api/users/verify-id">
+                      <input type="hidden" name="userId" value={String(u._id)} />
+                      <input type="hidden" name="status" value="rejected" />
+                      <Button type="submit" size="sm" variant="dangerSoft">{t("Reject")}</Button>
+                    </form>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </Section>
       )}
 
-      {/* Assigned Cases */}
-      <section>
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <h2 className="font-semibold text-(--text)">{t("Assigned Cases")} ({cases.length})</h2>
-          <ExportCasesButton
-            filename="janman-sw-cases"
-            headers={["Court Case No.", "JMI Number", "Title", "Status", "District", "Court", "Community", "Lawyer", "Next Hearing"]}
-            rows={cases.map((c) => [
-              c.courtCaseNumber ?? "",
-              c.caseNumber ?? "",
-              c.caseTitle ?? "",
-              c.status ?? "",
-              c.district ?? "",
-              c.courtName ?? "",
-              (c.community as unknown as { name?: string } | null)?.name ?? "",
-              (c.litigationMember as unknown as { name?: string } | null)?.name ?? "",
-              c.nextHearingDate ? new Date(c.nextHearingDate).toLocaleDateString("en-IN") : "",
-            ])}
-          />
-        </div>
-        {cases.length === 0 ? (
-          <div className="py-16 text-center rounded-2xl border"
-            style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-            <p className="text-2xl mb-2">📁</p>
-            <p className="text-sm text-(--muted)">
-              {dbOk ? t("No cases assigned yet.") : t("Connect database to see cases.")}
-            </p>
-          </div>
+      <Section title={t("Assigned Cases")}
+        badge={<span className="rounded-full px-1.5 text-[11px] leading-4 font-bold" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>{cases.length}</span>}>
+        {!dbOk ? (
+          <p className="text-sm text-(--muted)">{t("Connect database to see cases.")}</p>
         ) : (
-          <div className="space-y-3">
-            {cases.map((c) => {
-              const community = c.community as unknown as { name: string; email: string } | null;
-              const lawyer  = c.litigationMember as unknown as { name: string } | null;
-              const st      = STATUS_STYLE[c.status] ?? STATUS_STYLE.Closed;
-              return (
-                <Link key={String(c._id)} href={`/socialworker/cases/${c._id}`}
-                  className="block rounded-2xl border border-(--border) p-5 card-lift"
-                  style={{ background: "var(--surface)", boxShadow: "var(--shadow-xs)" }}>
-                  <div className="flex items-start justify-between gap-3 mb-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        {c.caseNumber && (
-                          <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
-                            style={{ background: "color-mix(in srgb,var(--accent) 10%,transparent)", color: "var(--accent)" }}>
-                            {c.caseNumber}
-                          </span>
-                        )}
-                        <span className="text-xs text-(--muted)">{c.path === "criminal" ? t("Criminal") : t("High Court")}</span>
-                      </div>
-                      <p className="font-semibold text-(--text) truncate">{tt(c.caseTitle)}</p>
-                      <p className="text-xs text-(--muted) mt-0.5">
-                        {community && <>{t("Community")}: <span className="font-medium">{community.name}</span></>}
-                        {lawyer  && <> · {t("Lawyer")}: {lawyer.name}</>}
-                        {!lawyer && <> · <span style={{ color: "var(--warning-text)" }}>{t("Lawyer unassigned")}</span></>}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full"
-                      style={{ background: st.bg, color: st.text }}>
-                      {c.status}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between mt-1">
-                    {c.nextHearingDate && (
-                      <p className="text-xs text-(--muted)">
-                        {t("Next hearing")}: {new Date(c.nextHearingDate).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
-                      </p>
-                    )}
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-4 h-4 text-(--muted) ml-auto">
-                      <path d="M6 4l4 4-4 4"/>
-                    </svg>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          <Suspense fallback={<SkeletonTable rows={5} />}>
+            <SwCasesList rows={rows} />
+          </Suspense>
         )}
-      </section>
+      </Section>
     </div>
   );
 }
