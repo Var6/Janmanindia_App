@@ -49,3 +49,18 @@ export const CREATOR_COLOR: RoleColor = {
   dot: "#0891b2",
   label: "Case creator",
 };
+
+/* ── Token-backed role tones (redesign) ───────────────────────────────────
+ * Theme-aware alternative to any hard-coded hex role palette (e.g. the one
+ * inlined in TopBar). Existing exports above are unchanged. */
+export const ROLE_TONES: Record<string, { bg: string; fg: string; dot: string }> = {
+  community:     { bg: "var(--info-bg)",      fg: "var(--info-text)",    dot: "var(--info)" },
+  socialworker:  { bg: "var(--success-bg)",   fg: "var(--success-text)", dot: "var(--success)" },
+  litigation:    { bg: "var(--accent-3-bg)",  fg: "var(--accent-3)",     dot: "var(--accent-3)" },
+  hr:            { bg: "var(--warning-bg)",   fg: "var(--warning-text)", dot: "var(--warning)" },
+  finance:       { bg: "var(--accent-2-bg)",  fg: "var(--accent-2)",     dot: "var(--accent-2)" },
+  administrator: { bg: "var(--error-bg)",     fg: "var(--error-text)",   dot: "var(--error)" },
+  director:      { bg: "var(--accent-subtle)",fg: "var(--accent)",       dot: "var(--accent)" },
+  superadmin:    { bg: "var(--bg-secondary)", fg: "var(--muted)",        dot: "var(--muted-2)" },
+};
+export function roleTone(role: string) { return ROLE_TONES[role] ?? ROLE_TONES.superadmin; }

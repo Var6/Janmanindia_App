@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Manrope, Fraunces, JetBrains_Mono, Noto_Sans_Devanagari } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
+import Script from "next/script";
 import { cookies } from "next/headers";
 import "./globals.css";
 import ThemeProvider from "@/components/ui/ThemeProvider";
@@ -68,9 +69,15 @@ export default async function RootLayout({
   const cookieLang = (await cookies()).get("lang")?.value;
   const lang = isLang(cookieLang) ? cookieLang : DEFAULT_LANG;
   return (
-    <html lang={lang}
+    <html lang={lang} suppressHydrationWarning
       className={`${sans.variable} ${serif.variable} ${mono.variable} ${devanagari.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-(--bg) text-(--text) transition-colors duration-300 app-bg">
+      <body className="min-h-full flex flex-col bg-(--bg) text-(--text) transition-colors duration-300">
+        {/* Apply the stored theme before first paint (no light→dark flash).
+            beforeInteractive is hoisted into <head> by Next regardless of
+            placement. Must stay in sync with DEFAULT_THEME in ThemeProvider. */}
+        <Script id="theme-boot" strategy="beforeInteractive">{
+          "(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark')t='dark';document.documentElement.setAttribute('data-theme',t);document.documentElement.style.colorScheme=t;}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();"
+        }</Script>
         <ThemeProvider>
           <LanguageProvider initialLang={lang}>
             <ToastProvider>

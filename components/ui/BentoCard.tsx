@@ -25,34 +25,12 @@ export default function BentoCard({
 }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
 
-  function onMove(e: React.MouseEvent) {
-    const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
-  }
-
   const padding = size === "sm" ? "p-4" : size === "lg" ? "p-7" : "p-5";
 
   const inner = (
-    <div ref={ref} onMouseMove={onMove}
-      className={`relative overflow-hidden rounded-2xl glass ${padding} transition-all duration-200 hover:border-(--accent)/40 group`}
-      style={{ boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04), 0 12px 32px -12px rgba(15, 23, 42, 0.06)" }}>
-      {/* spotlight */}
-      <div className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-        style={{
-          background: `radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, ${accent} 12%, transparent), transparent 70%)`,
-        }} />
-      {/* border glow */}
-      <div className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-        style={{
-          background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 30%, transparent), transparent 60%)`,
-          maskImage: "linear-gradient(black, black) content-box, linear-gradient(black, black)",
-          maskComposite: "exclude",
-          WebkitMaskComposite: "xor",
-          padding: "1px",
-        }} />
+    <div ref={ref}
+      className={`relative overflow-hidden rounded-2xl border card-lift ${padding} group`}
+      style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
 
       <div className="relative">
         {(icon || title) && (

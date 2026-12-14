@@ -21,9 +21,9 @@ export function useToast(): ToastContextValue {
 }
 
 const ACCENT: Record<ToastKind, string> = {
-  success: "#16a34a",
-  error: "#dc2626",
-  info: "#6366f1",
+  success: "var(--success)",
+  error: "var(--error)",
+  info: "var(--info)",
 };
 const ICON: Record<ToastKind, string> = { success: "✓", error: "✕", info: "ℹ" };
 
@@ -70,7 +70,7 @@ export default function ToastProvider({ children }: { children: ReactNode }) {
               background: "var(--surface)",
               border: "1px solid var(--border)",
               borderLeft: `4px solid ${ACCENT[t.kind]}`,
-              boxShadow: "var(--shadow-md, 0 8px 24px rgba(0,0,0,0.12))",
+              boxShadow: "var(--shadow-md)",
               color: "var(--text)",
               fontSize: 13,
               fontWeight: 500,
@@ -83,7 +83,7 @@ export default function ToastProvider({ children }: { children: ReactNode }) {
                 height: 18,
                 borderRadius: 999,
                 background: ACCENT[t.kind],
-                color: "#fff",
+                color: "white",
                 fontSize: 11,
                 display: "flex",
                 alignItems: "center",
