@@ -26,10 +26,15 @@ export async function POST(req: NextRequest) {
     }
 
     const client = new Anthropic({ apiKey });
+    // claude-sonnet-4-5 was retired by Anthropic on 30 Nov 2026; Sonnet 5.5 is
+    // its migration target. Thinking is adaptive by default on this model and
+    // counts toward max_tokens, so the floor is raised and effort kept low for
+    // drafting work.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const payload: any = {
-      model: "claude-sonnet-4-5",
-      max_tokens: typeof max_tokens === "number" ? Math.min(max_tokens, 4096) : 1500,
+      model: "claude-sonnet-5-5",
+      max_tokens: typeof max_tokens === "number" ? Math.min(Math.max(max_tokens, 2048), 8192) : 4096,
+      output_config: { effort: "low" },
       system: typeof system === "string" ? system : undefined,
       messages,
     };
