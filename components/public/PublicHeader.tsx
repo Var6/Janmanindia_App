@@ -52,7 +52,7 @@ export default function PublicHeader({ dashboardHref, variant = "full" }: Props)
 
 /** EN / हिं segmented switch. Writes the `lang` cookie through the provider,
  *  which also refreshes server-rendered strings. */
-function LangToggle() {
+export function LangToggle() {
   const { lang, setLang } = useLang();
   const t = useT();
   const opts: { code: Lang; label: string; aria: string }[] = [
