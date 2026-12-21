@@ -2611,7 +2611,7 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
     { id: "workflow", label: t("Workflow"),          icon: <GitBranch size={14} aria-hidden /> },
     { id: "records",  label: t("Records"),           icon: <FolderOpen size={14} aria-hidden />, count: docCount + appearanceCount + diaryCount },
     { id: "care",     label: t("Care Plan"),         icon: <HeartHandshake size={14} aria-hidden /> },
-    { id: "review",   label: t("Review & Progress"), icon: <CalendarDays size={14} aria-hidden /> },
+    { id: "review",   label: t("Review"),            icon: <CalendarDays size={14} aria-hidden /> },
     { id: "finance",  label: t("Finance"),           icon: <IndianRupee size={14} aria-hidden /> },
   ];
 
@@ -2748,8 +2748,8 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
   return (
     <div className="space-y-6 pb-16">
 
-      {/* Breadcrumb */}
-      <nav aria-label={t("Breadcrumb")} className="flex items-center gap-1.5 text-sm flex-wrap">
+      {/* Breadcrumb — phones only; from lg the top bar already shows the trail. */}
+      <nav aria-label={t("Breadcrumb")} className="flex lg:hidden items-center gap-1.5 text-sm flex-wrap">
         {dashboardHref && (
           <>
             <Link href={dashboardHref} className="text-(--muted) hover:text-(--accent) transition-colors">{t("Dashboard")}</Link>
@@ -2762,7 +2762,7 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
       </nav>
 
       {/* Main column + right rail (case discussion from chat). */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
         <div className="space-y-5 min-w-0">
 
           {/* Header */}
