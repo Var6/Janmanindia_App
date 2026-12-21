@@ -7,6 +7,9 @@ import TaskAssignment from "@/models/TaskAssignment";
 import User from "@/models/User";
 import Notification from "@/models/Notification";
 import { syncActivityUpdate, syncActivityReassign, syncActivityDelete } from "@/lib/activity-calendar-sync";
+import { archiveDoc, canManage, diffChanges, recordAudit } from "@/lib/audit";
+
+const ACTIVITY_FIELDS = ["title", "description", "status", "priority", "dueDate", "endsAt", "assignee", "coAssignees", "notes"] as const;
 
 const ASSIGN_ROLES = ["director", "superadmin", "administrator", "hr"];
 
@@ -46,6 +49,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     await connectDB();
     const activity = await Activity.findById(id);
     if (!activity) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const before = activity.toObject();
 
     const isPrivilegedRole = ASSIGN_ROLES.includes(session.role);
 
@@ -306,6 +310,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     await activity.save();
 
+    const changes = diffChanges(before, activity.toObject(), ACTIVITY_FIELDS);
+    if (changes.length > 0) {
+      await recordAudit({ actor: session, entityType: "activity", entityId: id, entityLabel: activity.title, action: "update", changes });
+    }
+
     // Sync calendar event after save (best-effort). A reassignment moves the
     // event to a new owner's calendar; any other change — including the
     // coAssignee attendee list — is patched in place.
@@ -334,16 +343,20 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     const activity = await Activity.findById(id);
     if (!activity) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    // Removing an activity is the creator's call alone.
-    const isCreator = String(activity.createdBy) === session.id;
-    if (!isCreator) {
-      return NextResponse.json({ error: "Only the activity's creator can delete it." }, { status: 403 });
+    // The creator, or a director / superadmin, may archive an activity.
+    if (!canManage(session, activity)) {
+      return NextResponse.json({ error: "Only the activity's creator or a director can delete it." }, { status: 403 });
     }
 
-    // Delete the calendar event first (uses the saved owner+eventId), then the activity.
+    // Delete the calendar event first (uses the saved owner+eventId), then
+    // archive the activity — restorable from the audit log.
     await syncActivityDelete(String(activity._id));
-    await activity.deleteOne();
-    return NextResponse.json({ ok: true });
+    await archiveDoc(Activity, id, session);
+    await recordAudit({
+      actor: session, entityType: "activity", entityId: id, entityLabel: activity.title, action: "delete",
+      summary: `Archived activity "${activity.title}" (restorable by a director or superadmin)`,
+    });
+    return NextResponse.json({ ok: true, archived: true });
   } catch (err) {
     if (err instanceof Response) return err;
     return NextResponse.json({ error: "Server error" }, { status: 500 });

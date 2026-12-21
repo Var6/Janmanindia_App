@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
+import { caseLabel, recordAudit } from "@/lib/audit";
 import Case from "@/models/Case";
 
 export async function GET(request: NextRequest) {
@@ -257,6 +258,7 @@ export async function POST(request: NextRequest) {
     const year = new Date().getFullYear();
     const numberPrefix = `JMI-${year}-`;
     const latest = await Case.findOne({ caseNumber: { $regex: `^${numberPrefix}` } })
+      .setOptions({ withDeleted: true }) // archived cases keep their number
       .sort({ caseNumber: -1 })
       .select("caseNumber")
       .lean();
@@ -485,6 +487,13 @@ export async function POST(request: NextRequest) {
         if (dup && attempt < 4) { nextSeq++; continue; }
         throw e;
       }
+    }
+
+    if (newCase) {
+      await recordAudit({
+        actor: session, entityType: "case", entityId: String(newCase._id), entityLabel: caseLabel(newCase), action: "create",
+        summary: `Created case ${caseLabel(newCase)}`,
+      });
     }
 
     return NextResponse.json({ case: newCase }, { status: 201 });

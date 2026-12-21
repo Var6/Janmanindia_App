@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type ActivityStatus = "planned" | "in_progress" | "done" | "cancelled";
 export type ActivityPriority = "low" | "medium" | "high";
@@ -119,6 +120,9 @@ const activitySchema = new Schema<IActivity>(
 );
 
 activitySchema.index({ assignee: 1, status: 1, dueDate: 1 });
+
+// Archive instead of destroy: hides archived rows from every query (lib/soft-delete).
+activitySchema.plugin(softDelete);
 
 const Activity: Model<IActivity> =
   (mongoose.models.Activity as Model<IActivity>) ||

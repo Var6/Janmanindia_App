@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type CaseStatus =
   // Legacy enum members — kept so old rows still validate.
@@ -709,6 +710,9 @@ caseSchema.index({
 if (process.env.NODE_ENV !== "production" && mongoose.models.Case) {
   mongoose.deleteModel("Case");
 }
+
+// Archive instead of destroy: hides archived rows from every query (lib/soft-delete).
+caseSchema.plugin(softDelete);
 
 const Case: Model<ICase> =
   mongoose.models.Case ?? mongoose.model<ICase>("Case", caseSchema);

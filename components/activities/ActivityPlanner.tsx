@@ -236,7 +236,7 @@ export default function ActivityPlanner({ currentUserId, currentRole }: Props) {
   }
 
   async function remove(id: string) {
-    if (!confirm(t("Delete this activity?"))) return;
+    if (!confirm(t("Archive this activity? It leaves every list; a director or superadmin can restore it from the Audit log."))) return;
     setBusyId(id);
     try {
       const res = await fetch(`/api/activities/${id}`, { method: "DELETE" });
@@ -650,7 +650,7 @@ export default function ActivityPlanner({ currentUserId, currentRole }: Props) {
                             🗓 {resched ? t("Close") : t("Reschedule")}
                           </button>
                         )}
-                        {isCreator && (
+                        {(isCreator || currentRole === "director" || currentRole === "superadmin") && (
                           <button onClick={() => remove(a._id)} disabled={busyId === a._id}
                             className="px-2.5 py-1 text-[12px] font-semibold rounded ml-auto disabled:opacity-50"
                             style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>

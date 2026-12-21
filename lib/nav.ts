@@ -94,6 +94,7 @@ const ROLE_ITEMS: Record<string, NavItem[]> = {
     I("/director/jan-sahayak-pro", "JNA Pro",        "gavel",       { section: "Tools" }),
     I("/director/event-pipeline",  "Event Pipeline", "trending-up", { section: "Tools" }),
     I("/reports", "Reports", "document", { section: "Organisation" }),
+    I("/director/audit", "Audit log", "clock", { section: "Organisation" }),
     ...ORG_STAFF({ logistics: true }),
   ],
   hr: [
@@ -135,6 +136,7 @@ const ROLE_ITEMS: Record<string, NavItem[]> = {
     I("/superadmin/projects", "Projects",      "folder",     { section: "Platform" }),
     I("/director/cases",      "All Cases",     "scale",      { section: "Platform" }),
     I("/director/calendar",   "Team Calendar", "users-team", { section: "Platform" }),
+    I("/director/audit",      "Audit log",     "clock",      { section: "Platform" }),
     I("/director",      "Director",      "settings",    { section: "Workspaces", exact: true }),
     I("/hr",            "HR",            "user-plus",   { section: "Workspaces", exact: true }),
     I("/litigation",    "Litigation",    "gavel",       { section: "Workspaces", exact: true }),

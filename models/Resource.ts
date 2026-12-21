@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 /** A community-facing resource entry:
  *  - "scheme"     — a government / social-security scheme (pension, housing,
@@ -45,6 +46,9 @@ const resourceSchema = new Schema<IResource>(
 if (process.env.NODE_ENV !== "production" && mongoose.models.Resource) {
   mongoose.deleteModel("Resource");
 }
+// Archive instead of destroy: hides archived rows from every query (lib/soft-delete).
+resourceSchema.plugin(softDelete);
+
 const Resource: Model<IResource> =
   (mongoose.models.Resource as Model<IResource>) ||
   mongoose.model<IResource>("Resource", resourceSchema);

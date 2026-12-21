@@ -1701,11 +1701,12 @@ function LitigationTeamPanel({
   );
 }
 
-/* ── Danger zone — permanent case deletion ──────────────────────────────── */
-/** Hard-deletes the case. Only shown to director / superadmin or the person
- *  who created it. Requires the user to type the exact case number to confirm
- *  — the same string is sent to the server, which re-checks it before
- *  deleting (see DELETE /api/cases/[caseId]). */
+/* ── Danger zone — archive the case ─────────────────────────────────────── */
+/** Archives the case (soft delete — a director / superadmin can restore it
+ *  from the Audit log). Only shown to director / superadmin or the person who
+ *  created it. Requires the user to type the exact case number to confirm —
+ *  the same string is sent to the server, which re-checks it before archiving
+ *  (see DELETE /api/cases/[caseId]). */
 function CaseDangerZone({ caseId, caseNumber, createdBy, backHref, me }: {
   caseId: string; caseNumber: string; createdBy?: string; backHref: string;
   /** Current user (from the page's single /api/users/me fetch). */
@@ -1735,7 +1736,7 @@ function CaseDangerZone({ caseId, caseNumber, createdBy, backHref, me }: {
         router.push(backHref);
       } else {
         const d = await res.json().catch(() => ({}));
-        setErr(d.error ?? "Failed to delete the case.");
+        setErr(d.error ?? "Failed to archive the case.");
       }
     } catch {
       setErr("Network error.");
@@ -1753,12 +1754,12 @@ function CaseDangerZone({ caseId, caseNumber, createdBy, backHref, me }: {
       </div>
       <div className="px-5 py-4 space-y-3">
         <p className="text-sm text-(--text)">
-          {t("Permanently delete this case and everything attached to it (documents, diary, appearances, finances).")}
-          <span className="font-semibold"> {t("This cannot be undone.")}</span>
+          {t("Archive this case. It disappears from every list, dashboard and report, along with its documents, diary and appearances.")}
+          <span className="font-semibold"> {t("A director or superadmin can restore it from the Audit log; the archive itself is logged under your name.")}</span>
         </p>
 
         {!open ? (
-          <Button variant="dangerSoft" onClick={() => setOpen(true)} leftIcon={<Trash2 size={15} aria-hidden />}>{t("Delete this case")}</Button>
+          <Button variant="dangerSoft" onClick={() => setOpen(true)} leftIcon={<Trash2 size={15} aria-hidden />}>{t("Archive this case")}</Button>
         ) : (
           <div className="space-y-3">
             <div>
@@ -1770,7 +1771,7 @@ function CaseDangerZone({ caseId, caseNumber, createdBy, backHref, me }: {
             </div>
             {err && <p className="text-xs" style={{ color: "var(--error-text)" }}>{err}</p>}
             <div className="flex items-center gap-2">
-              <Button variant="danger" onClick={remove} loading={busy} disabled={confirmText.trim() !== caseNumber}>{t("Delete permanently")}</Button>
+              <Button variant="danger" onClick={remove} loading={busy} disabled={confirmText.trim() !== caseNumber}>{t("Archive case")}</Button>
               <Button variant="secondary" onClick={() => { setOpen(false); setConfirmText(""); setErr(""); }}>{t("Cancel")}</Button>
             </div>
           </div>

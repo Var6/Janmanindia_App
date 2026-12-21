@@ -16,6 +16,8 @@ interface Resource {
   link?: string;
   contactPhone?: string;
   isActive: boolean;
+  /** Server-computed: the creator, or a director / superadmin, may archive it. */
+  canDelete?: boolean;
 }
 
 /** Browse + manage social-security schemes or livelihood options. Community
@@ -57,7 +59,7 @@ export default function ResourceDirectory({ kind }: { kind: "scheme" | "liveliho
     load();
   }
   async function remove(r: Resource) {
-    if (!confirm(t("Delete this entry?"))) return;
+    if (!confirm(t("Archive this entry? It leaves the directory; a director or superadmin can restore it from the Audit log."))) return;
     await fetch(`/api/resources?id=${r._id}`, { method: "DELETE" });
     load();
   }
@@ -134,7 +136,9 @@ export default function ResourceDirectory({ kind }: { kind: "scheme" | "liveliho
               {canManage && (
                 <div className="flex items-center gap-3 pt-2 border-t text-xs" style={{ borderColor: "var(--border)" }}>
                   <button onClick={() => toggle(r)} className="hover:underline text-(--muted)">{r.isActive ? t("Deactivate") : t("Activate")}</button>
-                  <button onClick={() => remove(r)} className="hover:underline" style={{ color: "var(--error-text)" }}>{t("Delete")}</button>
+                  {r.canDelete !== false && (
+                    <button onClick={() => remove(r)} className="hover:underline" style={{ color: "var(--error-text)" }}>{t("Archive")}</button>
+                  )}
                 </div>
               )}
             </article>

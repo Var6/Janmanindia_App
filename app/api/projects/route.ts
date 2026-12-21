@@ -5,6 +5,7 @@ import Project from "@/models/Project";
 import Expense from "@/models/Expense";
 import Case from "@/models/Case";
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
 
 const SUPERADMIN_ROLES = ["superadmin", "director"]; // director can also see + create for the org
 
@@ -113,6 +114,10 @@ export async function POST(request: NextRequest) {
       createdBy: session.id,
     });
 
+    await recordAudit({
+      actor: session, entityType: "project", entityId: String(project._id), entityLabel: `${project.code} · ${project.name}`, action: "create",
+      summary: `Created project ${project.code} · ${project.name}`,
+    });
     return NextResponse.json({ project }, { status: 201 });
   } catch (e) {
     if (e instanceof Response) return e;

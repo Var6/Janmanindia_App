@@ -3,6 +3,10 @@ import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import Project from "@/models/Project";
 import mongoose from "mongoose";
+import { archiveDoc, canManage, diffChanges, recordAudit } from "@/lib/audit";
+
+const PROJECT_FIELDS = ["name", "description", "status", "startDate", "endDate", "totalBudget", "manager", "allocations", "phases"] as const;
+const projectLabel = (p: { code?: string; name?: string }) => [p.code, p.name].filter(Boolean).join(" · ") || "Project";
 
 const SUPERADMIN_ROLES = ["superadmin", "director"];
 
@@ -20,6 +24,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
 
     const project = await Project.findById(id);
     if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const before = project.toObject();
 
     const body = await request.json();
 
@@ -65,6 +70,17 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
     }
 
     await project.save();
+
+    const changes = diffChanges(before, project.toObject(), PROJECT_FIELDS);
+    if (changes.length > 0) {
+      const alloc = body.addAllocation;
+      await recordAudit({
+        actor: session, entityType: "project", entityId: id, entityLabel: projectLabel(project), action: "update", changes,
+        summary: alloc?.amount > 0 && alloc.source
+          ? `Added allocation ₹${Number(alloc.amount).toLocaleString("en-IN")} from ${String(alloc.source).trim()}`
+          : undefined,
+      });
+    }
     return NextResponse.json({ project });
   } catch (e) {
     if (e instanceof Response) return e;
@@ -76,13 +92,25 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
 export async function DELETE(_request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireSession();
-    if (session.role !== "superadmin") {
-      return NextResponse.json({ error: "Only superadmin can delete projects" }, { status: 403 });
-    }
     const { id } = await ctx.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    }
     await connectDB();
-    await Project.deleteOne({ _id: id });
-    return NextResponse.json({ ok: true });
+    const project = await Project.findById(id);
+    if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // Same people who may create a project (director / superadmin) or its creator.
+    if (!SUPERADMIN_ROLES.includes(session.role) && !canManage(session, project)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    // Archive, don't destroy — expenses and cases keep pointing at it and a
+    // director / superadmin can restore it from the audit log.
+    await archiveDoc(Project, id, session);
+    await recordAudit({
+      actor: session, entityType: "project", entityId: id, entityLabel: projectLabel(project), action: "delete",
+      summary: `Archived project ${projectLabel(project)} (restorable by a director or superadmin)`,
+    });
+    return NextResponse.json({ ok: true, archived: true });
   } catch (e) {
     if (e instanceof Response) return e;
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

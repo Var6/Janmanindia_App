@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import Case from "@/models/Case";
 import User from "@/models/User";
 import { syncCaseHearing, removeCaseHearing } from "@/lib/case-calendar-sync";
+import { archiveDoc, canManage, caseLabel, diffChanges, recordAudit } from "@/lib/audit";
 
 type Params = { params: Promise<{ caseId: string }> };
 
@@ -731,7 +732,19 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     }
     if (Object.keys(pushOps).length > 0) update["$push"] = pushOps;
 
+    // Field-level diff for the organisation log (the embedded auditLog above
+    // keeps the richer per-case timeline; both are written on every change).
+    const centralChanges = diffChanges(caseDoc.toObject(), update, allowedFields);
+
     const updated = await Case.findByIdAndUpdate(caseId, update, { new: true });
+
+    if (audit.length > 0 || centralChanges.length > 0) {
+      await recordAudit({
+        actor: session, entityType: "case", entityId: caseId, entityLabel: caseLabel(caseDoc), action: "update",
+        summary: audit.length ? audit.map((a) => a.summary).join("; ") : undefined,
+        changes: centralChanges,
+      });
+    }
 
     // Sync Google Calendar whenever the hearing date is (re)set OR the people on
     // the matter change. This creates / moves a single event hosted on one team
@@ -785,8 +798,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     if (!caseDoc) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     // Permission: director / superadmin, or the person who created the case.
-    const isCreator = String(caseDoc.createdBy ?? "") === session.id;
-    if (!["director", "superadmin"].includes(session.role) && !isCreator) {
+    if (!canManage(session, caseDoc)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -811,8 +823,14 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       await removeCaseHearing(caseId);
     }
 
-    await Case.deleteOne({ _id: caseId });
-    return NextResponse.json({ success: true });
+    // Archive, don't destroy: the case disappears from every list but a
+    // director / superadmin can restore it from the audit log.
+    await archiveDoc(Case, caseId, session);
+    await recordAudit({
+      actor: session, entityType: "case", entityId: caseId, entityLabel: caseLabel(caseDoc), action: "delete",
+      summary: `Archived case ${caseLabel(caseDoc)} (restorable by a director or superadmin)`,
+    });
+    return NextResponse.json({ success: true, archived: true });
   } catch (error) {
     if (error instanceof Response) return error;
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

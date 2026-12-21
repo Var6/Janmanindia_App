@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Archive, History } from "lucide-react";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import Button from "@/components/ui/Button";
+import IconButton from "@/components/ui/IconButton";
+import Drawer from "@/components/ui/Drawer";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Field";
+import EntityHistory from "@/components/audit/EntityHistory";
 import { useT } from "@/components/i18n/LanguageProvider";
 
 type Manager = { _id: string; name: string; email?: string } | null;
@@ -38,6 +45,28 @@ export default function ProjectsPage() {
   const [error, setError] = useState("");
   const [allocateOpen, setAllocateOpen] = useState<string | null>(null);
   const [phaseOpen, setPhaseOpen] = useState<string | null>(null);
+  // Archive (soft delete, restorable from the Audit log) + per-project history.
+  const [historyFor, setHistoryFor] = useState<Project | null>(null);
+  const [archiving, setArchiving] = useState<Project | null>(null);
+  const [confirmCode, setConfirmCode] = useState("");
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+
+  async function archiveProject() {
+    if (!archiving || confirmCode.trim().toUpperCase() !== archiving.code) return;
+    setArchiveBusy(true); setArchiveError("");
+    try {
+      const res = await fetch(`/api/projects/${archiving._id}`, { method: "DELETE" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? t("Failed to archive the project."));
+      setArchiving(null); setConfirmCode("");
+      await load();
+    } catch (e) {
+      setArchiveError((e as Error).message);
+    } finally {
+      setArchiveBusy(false);
+    }
+  }
 
   async function load() {
     try {
@@ -221,8 +250,12 @@ export default function ProjectsPage() {
                     </div>
                     {p.description && <p className="text-xs text-(--muted) mt-1">{p.description}</p>}
                   </div>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full uppercase shrink-0"
-                    style={{ background: stat.bg, color: stat.text }}>{p.status.replace("_", " ")}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full uppercase"
+                      style={{ background: stat.bg, color: stat.text }}>{p.status.replace("_", " ")}</span>
+                    <IconButton size="sm" label={t("History")} icon={<History size={15} aria-hidden />} onClick={() => setHistoryFor(p)} />
+                    <IconButton size="sm" label={t("Archive project")} icon={<Archive size={15} aria-hidden />} onClick={() => { setArchiving(p); setConfirmCode(""); setArchiveError(""); }} />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
@@ -343,6 +376,24 @@ export default function ProjectsPage() {
           })}
         </div>
       )}
+
+      <Drawer open={!!historyFor} onClose={() => setHistoryFor(null)} title={historyFor ? `${t("History")} · ${historyFor.code} ${historyFor.name}` : t("History")}>
+        {historyFor && <EntityHistory type="project" id={historyFor._id} />}
+      </Drawer>
+
+      <Dialog open={!!archiving} onClose={() => !archiveBusy && setArchiving(null)} title={t("Archive this project?")}
+        description={archiving ? `${archiving.code} · ${archiving.name}` : undefined}
+        footer={<>
+          <Button variant="secondary" onClick={() => setArchiving(null)} disabled={archiveBusy}>{t("Cancel")}</Button>
+          <Button variant="danger" onClick={archiveProject} loading={archiveBusy} disabled={!archiving || confirmCode.trim().toUpperCase() !== archiving.code}>{t("Archive project")}</Button>
+        </>}>
+        <p className="text-sm text-(--muted)">{t("It leaves this page and every budget view. Expenses and cases keep their link to it, and a director or superadmin can restore it from the Audit log.")}</p>
+        <label className="block mt-4 text-xs font-semibold text-(--muted)">
+          {t("Type")} <span className="font-mono font-bold text-(--text)">{archiving?.code}</span> {t("to confirm")}
+          <Input className="mt-1.5 font-mono uppercase" value={confirmCode} onChange={(e) => setConfirmCode(e.target.value)} placeholder={archiving?.code} autoComplete="off" />
+        </label>
+        {archiveError && <p className="mt-2 text-xs" style={{ color: "var(--error-text)" }}>{archiveError}</p>}
+      </Dialog>
     </div>
   );
 }

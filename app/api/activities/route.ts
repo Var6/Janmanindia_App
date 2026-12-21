@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth";
 import Activity, { type ActivityCategory, type ActivityPriority } from "@/models/Activity";
 import TaskAssignment from "@/models/TaskAssignment";
 import { syncActivityCreate } from "@/lib/activity-calendar-sync";
+import { recordAudit } from "@/lib/audit";
 
 const VALID_CATEGORIES: ActivityCategory[] = [
   "fieldwork", "meeting", "court", "training", "documentation",
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
 
     // Co-assignees — privileged only, dedupe + drop the primary so we never
     // double-list the same person.
-    let coAssigneeIds: mongoose.Types.ObjectId[] = [];
+    const coAssigneeIds: mongoose.Types.ObjectId[] = [];
     if (Array.isArray(coAssignees) && coAssignees.length > 0) {
       if (!isPrivileged) {
         return NextResponse.json({ error: "Only director/administrator/hr can assign to others" }, { status: 403 });
@@ -142,6 +143,11 @@ export async function POST(req: NextRequest) {
       createdBy: new mongoose.Types.ObjectId(session.id),
       dueDate: startAt,
       endsAt: usableEnd,
+    });
+
+    await recordAudit({
+      actor: session, entityType: "activity", entityId: String(activity._id), entityLabel: activity.title, action: "create",
+      summary: `Created activity "${activity.title}"`,
     });
 
     // Record one TaskAssignment per assigned person (excluding self-assignment).

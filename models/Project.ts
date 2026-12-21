@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type ProjectStatus = "active" | "completed" | "on_hold";
 
@@ -99,6 +100,9 @@ const projectSchema = new Schema<IProject>(
 if (process.env.NODE_ENV !== "production" && mongoose.models.Project) {
   mongoose.deleteModel("Project");
 }
+// Archive instead of destroy: hides archived rows from every query (lib/soft-delete).
+projectSchema.plugin(softDelete);
+
 const Project: Model<IProject> =
   (mongoose.models.Project as Model<IProject>) ||
   mongoose.model<IProject>("Project", projectSchema);
