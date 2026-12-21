@@ -64,7 +64,7 @@ export function SkeletonRow({
   );
 }
 
-/** A card-shaped skeleton matching the surrounding rounded-2xl + border style. */
+/** A card-shaped skeleton matching the Card primitive's radius + border. */
 export function SkeletonCard({
   lines = 3,
   className,
@@ -72,7 +72,7 @@ export function SkeletonCard({
 }: { lines?: number; className?: string; height?: number | string }) {
   return (
     <div
-      className={`rounded-2xl border p-5 ${className ?? ""}`}
+      className={`rounded-[var(--radius-card)] border p-5 ${className ?? ""}`}
       style={{ background: "var(--surface)", borderColor: "var(--border)", minHeight: height }}
     >
       <div className="space-y-2.5">
@@ -84,18 +84,20 @@ export function SkeletonCard({
   );
 }
 
-/** A horizontal grid of stat cards — mirrors the dashboard summary tiles. */
+const STAT_COLS: Record<number, string> = { 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-6" };
+
+/** A horizontal grid of stat cards — mirrors StatGrid + StatCard on the dashboards. */
 export function SkeletonStats({ count = 4 }: { count?: number }) {
   return (
-    <div
-      className="grid gap-3"
-      style={{ gridTemplateColumns: `repeat(${Math.min(count, 5)}, minmax(0, 1fr))` }}
-    >
+    <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 ${STAT_COLS[Math.min(Math.max(count, 3), 6)]}`}>
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="rounded-2xl border p-4"
-          style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-          <Skeleton w={28} h={24} />
-          <Skeleton w="70%" h={9} className="mt-2" />
+        <div key={i} className="rounded-[var(--radius-card)] border p-4 space-y-3"
+          style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton w="60%" h={10} />
+            <Skeleton w={36} h={36} rounded={12} />
+          </div>
+          <Skeleton w={44} h={28} />
         </div>
       ))}
     </div>
@@ -110,8 +112,8 @@ export function SkeletonTable({
 }: { rows?: number; columns?: number; className?: string }) {
   return (
     <div
-      className={`rounded-2xl border overflow-hidden ${className ?? ""}`}
-      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+      className={`rounded-[var(--radius-card)] border overflow-hidden ${className ?? ""}`}
+      style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}
     >
       <div className="px-5 py-3 border-b grid gap-4"
         style={{
@@ -138,9 +140,15 @@ export function SkeletonTable({
 /** A heading + description block — used at the top of nearly every page. */
 export function SkeletonPageHeader() {
   return (
-    <div className="space-y-2">
-      <Skeleton w={220} h={22} />
-      <Skeleton w={360} h={11} />
+    <div className="page-hero px-5 sm:px-6 py-5 flex items-center justify-between gap-4 flex-wrap">
+      <div className="flex items-center gap-4 min-w-0">
+        <Skeleton w={48} h={48} rounded={16} />
+        <div className="space-y-2">
+          <Skeleton w={220} h={20} />
+          <Skeleton w={300} h={11} />
+        </div>
+      </div>
+      <Skeleton w={132} h={40} rounded="var(--radius-control)" />
     </div>
   );
 }

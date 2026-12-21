@@ -217,7 +217,7 @@ export default function OnboardingPage() {
                 className="w-full px-3.5 py-2.5 rounded-xl border border-(--border) bg-(--bg) text-(--text) text-sm focus:outline-none focus:border-(--accent)">
                 <option value="" disabled>{t("Select role…")}</option>
                 <option value="socialworker">{t("Social Worker")}</option>
-                <option value="litigation">{t("Litigation Team")}</option>
+                <option value="litigation">{t("Litigation")}</option>
                 <option value="hr">{t("HR")}</option>
                 <option value="finance">{t("Finance")}</option>
                 <option value="director">{t("Admin")}</option>

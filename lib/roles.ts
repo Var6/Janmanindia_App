@@ -25,7 +25,7 @@ export const ROLE_HOME: Record<string, string> = {
 export const ROLE_LABELS: Record<string, string> = {
   community:     "Victim / Client",
   socialworker:  "Social Worker",
-  litigation:    "Litigation Team",
+  litigation:    "Litigation",
   hr:            "HR Department",
   finance:       "Finance",
   administrator: "Administrator",
