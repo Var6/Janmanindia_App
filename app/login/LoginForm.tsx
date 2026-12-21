@@ -2,11 +2,15 @@
 
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useSearchParams } from "next/navigation";
+import { Eye, EyeOff, LayoutDashboard, LogIn } from "lucide-react";
 import Field, { Input } from "@/components/ui/Field";
-import Spotlight from "@/components/ui/Spotlight";
-import AnimatedShinyText from "@/components/ui/AnimatedShinyText";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Alert from "@/components/ui/Alert";
+import IconButton from "@/components/ui/IconButton";
+import PublicHeader from "@/components/public/PublicHeader";
+import PublicFooter from "@/components/public/PublicFooter";
 import { useT } from "@/components/i18n/LanguageProvider";
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
@@ -26,12 +30,15 @@ interface Props {
   /** When false, the Google button is omitted. Computed on the server from
    *  isGoogleLoginConfigured() so users never see a button that 100% errors. */
   googleEnabled: boolean;
+  /** Set when a valid session cookie is already present: we offer the
+   *  dashboard first instead of asking the person to sign in again. */
+  signedIn?: { name: string; dashboardHref: string } | null;
 }
 
-export default function LoginForm({ googleEnabled }: Props) {
+export default function LoginForm({ googleEnabled, signedIn = null }: Props) {
   return (
     <Suspense fallback={null}>
-      <LoginFormInner googleEnabled={googleEnabled} />
+      <LoginFormInner googleEnabled={googleEnabled} signedIn={signedIn} />
     </Suspense>
   );
 }
@@ -48,7 +55,7 @@ function safeClientNext(raw: string | null | undefined): string | null {
   return raw;
 }
 
-function LoginFormInner({ googleEnabled }: Props) {
+function LoginFormInner({ googleEnabled, signedIn }: Props) {
   const t = useT();
   const searchParams = useSearchParams();
   const next = safeClientNext(searchParams.get("next"));
@@ -60,6 +67,8 @@ function LoginFormInner({ googleEnabled }: Props) {
   const [showPw, setShowPw]   = useState(false);
   const [error, setError]     = useState("");
   const [loading, setLoading] = useState(false);
+  // Signed-in visitors see the "continue" card until they ask for the form.
+  const [showForm, setShowForm] = useState(!signedIn);
 
   useEffect(() => {
     const code = searchParams.get("error");
@@ -73,7 +82,6 @@ function LoginFormInner({ googleEnabled }: Props) {
       setError(detail ? `${base}\n\n[${code}] ${detail}` : base);
     }
   }, [searchParams, googleEnabled]);
-  
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,81 +105,65 @@ function LoginFormInner({ googleEnabled }: Props) {
   }
 
   return (
-    <main className="min-h-screen text-(--text) flex flex-col">
-      <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 flex-1">
-        {/* Brand row */}
-        <div className="mb-8 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <Image src="/logo.png" alt="Janman" width={36} height={36} priority
-              className="rounded-lg object-contain" style={{ border: "1px solid var(--border)" }} />
-            <div>
-              <p className="text-sm font-bold text-(--text) leading-none tracking-tight">Janman</p>
-              <p className="text-[11px] text-(--muted) mt-0.5 uppercase tracking-widest">{t("Legal Aid")}</p>
-            </div>
-          </Link>
-          <Link href="/" className="text-sm font-medium text-(--muted) hover:text-(--text) transition-colors">
-            ← {t("Back to home")}
-          </Link>
-        </div>
+    <main className="min-h-dvh bg-(--bg) text-(--text) flex flex-col">
+      <PublicHeader variant="minimal" />
 
-        <div className="max-w-xl mx-auto">
-          {/* Login card */}
-          <section className="relative overflow-hidden rounded-2xl glass p-7">
-            <Spotlight color="var(--accent)" />
-            <div className="relative">
-              <p className="text-xs font-bold uppercase tracking-widest text-(--accent) mb-2">{t("Welcome back")}</p>
-              <h1 className="text-3xl sm:text-4xl font-bold leading-tight">
-                <AnimatedShinyText>{t("Sign in to your dashboard")}</AnimatedShinyText>
-              </h1>
-              <p className="mt-2 text-sm text-(--muted) max-w-md">
+      <div className="flex-1 flex items-center justify-center px-4 py-10 sm:py-16">
+        <div className="w-full max-w-md space-y-4">
+          {signedIn && !showForm ? (
+            <Card padding="lg" className="text-center">
+              <span className="mx-auto w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: "var(--accent-subtle)", color: "var(--accent)" }}>
+                <LayoutDashboard size={22} aria-hidden />
+              </span>
+              <h1 className="font-display mt-4 text-2xl font-bold leading-tight">{t("You're already signed in")}</h1>
+              <p className="mt-1.5 text-sm text-(--muted)">{signedIn.name}</p>
+              <div className="mt-6 space-y-2">
+                <Button full size="lg" href={next ?? signedIn.dashboardHref}>{t("Open your dashboard")}</Button>
+                <Button full variant="ghost" onClick={() => setShowForm(true)}>{t("Sign in as someone else")}</Button>
+              </div>
+            </Card>
+          ) : (
+            <Card padding="lg">
+              <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: "var(--accent)" }}>{t("Welcome back")}</p>
+              <h1 className="font-display mt-1.5 text-3xl font-bold leading-tight">{t("Sign in to your dashboard")}</h1>
+              <p className="mt-2 text-sm text-(--muted)">
                 {t("One login for every role — community member, social worker, advocate, HR, finance, administrator, director.")}
               </p>
 
-              <form onSubmit={handleSubmit} className="mt-7 space-y-5">
-                <Field label={t("Email")} required
+              <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+                <Field label={t("Email")} required htmlFor="email"
                   hint={t("Use the email your account was created with.")}
                   example="priya.sharma@example.com">
-                  <Input id="email" type="email" autoComplete="email"
+                  <Input id="email" type="email" autoComplete="email" inputMode="email"
                     value={email} onChange={(e) => setEmail(e.target.value)}
                     placeholder="your@email.com" />
                 </Field>
 
-                <Field label={t("Password")} required
+                <Field label={t("Password")} required htmlFor="password"
                   hint={t("At least 8 characters. Click the eye to show/hide.")}>
                   <div className="relative">
                     <Input id="password" type={showPw ? "text" : "password"} autoComplete="current-password"
                       value={password} onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••" className="pr-11" />
-                    <button type="button" onClick={() => setShowPw((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-(--muted) hover:text-(--text) transition-colors p-1"
-                      title={showPw ? t("Hide password") : t("Show password")}>
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="w-4 h-4">
-                        {showPw
-                          ? <path d="M3 3l14 14M12.9 12.9A3 3 0 017.1 7.1M6.1 6.1A7.9 7.9 0 002 10s3.1 5.5 8 5.5a7.8 7.8 0 003.9-1.1M8.5 4.6A7.9 7.9 0 0118 10s-1.2 2.2-3.1 3.7"/>
-                          : <><path d="M2 10s3.1-5.5 8-5.5S18 10 18 10s-3.1 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/></>}
-                      </svg>
-                    </button>
+                      placeholder="••••••••" className="pr-12" />
+                    <span className="absolute right-1.5 top-1/2 -translate-y-1/2">
+                      <IconButton size="sm" noTip onClick={() => setShowPw((v) => !v)}
+                        aria-pressed={showPw}
+                        label={showPw ? t("Hide password") : t("Show password")}
+                        icon={showPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />} />
+                    </span>
                   </div>
                 </Field>
 
-                {error && (
-                  <div className="flex items-start gap-2.5 rounded-xl px-4 py-3 text-sm whitespace-pre-line"
-                    style={{ background: "var(--error-bg)", color: "var(--error-text)", border: "1px solid color-mix(in srgb,var(--error) 25%,transparent)" }}>
-                    <span className="text-base shrink-0">⚠</span>
-                    <span className="wrap-break-word">{error}</span>
-                  </div>
-                )}
+                {error && <Alert tone="error" className="whitespace-pre-line wrap-break-word">{error}</Alert>}
 
-                <button type="submit" disabled={loading}
-                  className="w-full rounded-xl py-3 text-sm font-bold text-(--accent-contrast) hover:brightness-110 transition disabled:opacity-60"
-                  style={{ background: "var(--accent)", boxShadow: "0 8px 20px -8px color-mix(in srgb, var(--accent) 50%, transparent)" }}>
+                <Button type="submit" full size="lg" loading={loading} leftIcon={<LogIn size={18} aria-hidden />}>
                   {loading ? t("Signing in…") : t("Sign in")}
-                </button>
+                </Button>
               </form>
 
               {googleEnabled && (
                 <>
-                  <div className="my-5 flex items-center gap-3 text-[12px] uppercase tracking-widest text-(--muted)">
+                  <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-widest text-(--muted)">
                     <div className="flex-1 h-px bg-(--border)" />
                     <span>{t("or")}</span>
                     <div className="flex-1 h-px bg-(--border)" />
@@ -181,11 +173,12 @@ function LoginFormInner({ googleEnabled }: Props) {
                       until a superadmin assigns a role; any other Gmail becomes a
                       community member automatically. The `next` query param is
                       passed through to the OAuth route so the user lands back
-                      on whichever protected page the proxy bounced them off. */}
+                      on whichever protected page the proxy bounced them off.
+                      Plain <a>, not <Link>: the OAuth route must be a full
+                      navigation and must never be prefetched. */}
                   <a href={googleHref}
-                    className="flex items-center justify-center gap-3 w-full rounded-xl py-3 text-sm font-semibold transition-colors"
-                    style={{ background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)" }}>
-                    <svg viewBox="0 0 24 24" className="w-4 h-4">
+                    className="inline-flex items-center justify-center gap-3 w-full h-[var(--control-lg)] rounded-[var(--radius-control)] border border-(--border) bg-(--surface) text-sm font-semibold text-(--text) hover:border-(--accent) hover:text-(--accent) transition-colors">
+                    <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden>
                       <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.75h3.57c2.08-1.92 3.28-4.74 3.28-8.07z"/>
                       <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.75c-.99.66-2.26 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0012 23z"/>
                       <path fill="#FBBC05" d="M5.84 14.12a6.6 6.6 0 010-4.24V7.04H2.18a11 11 0 000 9.92l3.66-2.84z"/>
@@ -196,16 +189,18 @@ function LoginFormInner({ googleEnabled }: Props) {
                 </>
               )}
 
-              <div className="mt-6 pt-5 border-t border-(--border)/60 flex items-center justify-between text-sm">
+              <div className="mt-6 pt-5 border-t border-(--border) flex items-center justify-between gap-3 flex-wrap text-sm">
                 <span className="text-(--muted)">{t("New community member?")}</span>
-                <Link href="/register" className="font-semibold hover:underline" style={{ color: "var(--accent)" }}>
+                <Link href="/register" className="font-semibold hover:underline underline-offset-2" style={{ color: "var(--accent)" }}>
                   {t("Register for free legal aid")} →
                 </Link>
               </div>
-            </div>
-          </section>
+            </Card>
+          )}
         </div>
       </div>
+
+      <PublicFooter compact />
     </main>
   );
 }
