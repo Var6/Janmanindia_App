@@ -23,12 +23,23 @@ import { StatusBadge } from "@/components/ui/Badge";
 import StatGrid from "@/components/dashboard/StatGrid";
 import DashboardGrid from "@/components/dashboard/DashboardGrid";
 import QueueCard, { QueueRow } from "@/components/dashboard/QueueCard";
+import ChartCard from "@/components/charts/ChartCard";
+import DonutChart from "@/components/charts/DonutChart";
+import LineChart from "@/components/charts/LineChart";
+import BarList from "@/components/charts/BarList";
+import { SERIES_COLORS, TONE_MARK } from "@/components/charts/scale";
+import { labelFor, toneFor } from "@/lib/status-tones";
 import { fmtDate, inr } from "@/lib/format";
 
 const CATEGORY_LABEL: Record<string, string> = {
   admin: "Admin / Office", training: "Training", exploration: "Exploration",
   staff: "Staff Cost", travel: "Travel", legal: "Legal / Court", other: "Other",
 };
+const IST = "Asia/Kolkata";
+const IST_OFFSET_MS = 5.5 * 3600000;
+// Stage order for the charts — the full flow, so an empty stage still shows as 0.
+const EXPENSE_STAGES = ["submitted", "hr_verified", "director_approved", "paid", "rejected"] as const;
+const CLAIM_STAGES   = ["submitted", "approved", "paid", "rejected"] as const;
 
 export default async function FinanceDashboard() {
   const session = await getSessionFromCookies();
@@ -40,7 +51,21 @@ export default async function FinanceDashboard() {
   const dbOk = await tryConnectDB();
   if (!dbOk) return <div className="space-y-6"><NoDBBanner /></div>;
 
-  const [projects, paidAll, paidExpenses, pendingPay, eodApproved, claimsToPay] = await Promise.all([
+  // Twelve calendar months ending this month, in IST (the team's clock).
+  const now = new Date();
+  const istNow = new Date(now.getTime() + IST_OFFSET_MS);
+  const curY = istNow.getUTCFullYear(), curM = istNow.getUTCMonth();
+  const monthsStart = new Date(Date.UTC(curY, curM - 11, 1) - IST_OFFSET_MS);
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(Date.UTC(curY, curM - 11 + i, 1));
+    return {
+      y: d.getUTCFullYear(), m: d.getUTCMonth() + 1,
+      label: d.toLocaleString("en-IN", { month: "short", timeZone: "UTC" }),
+      name: d.toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }),
+    };
+  });
+
+  const [projects, paidAll, paidExpenses, pendingPay, eodApproved, claimsToPay, paidByMonth, pipelineByStatus, claimsByStatus] = await Promise.all([
     Project.find({}).sort({ createdAt: -1 }).lean(),
     // Every paid expense with its scope — case & activity bills included, so
     // finance sees ALL money, not just project-line spend.
@@ -69,6 +94,19 @@ export default async function FinanceDashboard() {
       .populate("submittedBy", "name email role")
       .lean(),
     ExpenseClaim.countDocuments({ status: "approved" }),   // /expenditure — approved claims awaiting payment
+    // ── Trends (read-only aggregations) ──
+    Expense.aggregate<{ _id: { y: number; m: number }; amt: number }>([
+      { $match: { status: "paid" } },
+      { $addFields: { _d: { $ifNull: ["$payment.at", "$updatedAt"] } } },
+      { $match: { _d: { $gte: monthsStart } } },
+      { $group: { _id: { y: { $year: { date: "$_d", timezone: IST } }, m: { $month: { date: "$_d", timezone: IST } } }, amt: { $sum: "$amount" } } },
+    ]),
+    Expense.aggregate<{ _id: string; n: number; amt: number }>([
+      { $group: { _id: "$status", n: { $sum: 1 }, amt: { $sum: "$amount" } } },
+    ]),
+    ExpenseClaim.aggregate<{ _id: string; n: number; amt: number }>([
+      { $group: { _id: "$status", n: { $sum: 1 }, amt: { $sum: "$totalAmount" } } },
+    ]),
   ]);
 
   // Per-project: total / spent / remaining + breakdown by category.
@@ -115,6 +153,41 @@ export default async function FinanceDashboard() {
 
   const activeProjects = projects.filter((p) => p.status === "active").length;
 
+  // ── Trends data ──
+  // Category share: the same orgCategory map (every paid expense, all scopes) that the
+  // per-project cards roll up — top five categories, the tail folded into "Other".
+  const catSorted = Object.entries(orgCategory).sort((a, b) => b[1] - a[1]);
+  const catHead = catSorted.slice(0, 5), catTail = catSorted.slice(5);
+  const tailSum = catTail.reduce((a, [, v]) => a + v, 0);
+  const categorySlices = [
+    ...catHead.map(([cat, amt], i) => ({ key: cat, label: t(CATEGORY_LABEL[cat] ?? cat), value: amt, color: SERIES_COLORS[i] })),
+    ...(tailSum > 0 ? [{ key: "_tail", label: t("Other"), value: tailSum, color: SERIES_COLORS[5] }] : []),
+  ];
+  const monthData = months.map((mo) => ({
+    key: `${mo.y}-${mo.m}`, label: mo.label, name: mo.name,
+    value: paidByMonth.find((b) => b._id.y === mo.y && b._id.m === mo.m)?.amt ?? 0,
+  }));
+  const monthTotal = monthData.reduce((a, d) => a + d.value, 0);
+  const stageOf = (rows: { _id: string; n: number; amt: number }[], k: string) => rows.find((r) => r._id === k) ?? { n: 0, amt: 0 };
+  // Count per stage drives the bar; the rupee amount waiting there rides along in the label.
+  const pipelineItems = EXPENSE_STAGES.map((st) => {
+    const { n, amt } = stageOf(pipelineByStatus, st);
+    const name = t(labelFor("expense", st));
+    return {
+      key: st, text: `${name} · ${inr(amt)}`, value: n, color: TONE_MARK[toneFor("expense", st)],
+      label: <>{name} <span className="text-(--muted) tabular-nums">· {inr(amt)}</span></>,
+      href: st === "director_approved" ? "/finance/expenses" : undefined,
+    };
+  });
+  const pipelineTotal = pipelineByStatus.reduce((a, b) => a + b.n, 0);
+  const claimSlices = CLAIM_STAGES.map((st) => ({
+    key: st, label: t(labelFor("claim", st)), value: stageOf(claimsByStatus, st).n, color: TONE_MARK[toneFor("claim", st)],
+    href: st === "approved" ? "/expenditure" : undefined,
+  }));
+  const claimTotal = claimsByStatus.reduce((a, b) => a + b.n, 0);
+  const legend = (rows: { text?: string; label: unknown; value: number }[]) =>
+    rows.map((r) => `${r.text ?? String(r.label)} ${r.value.toLocaleString("en-IN")}`).join(", ");
+
   return (
     <div className="space-y-6">
       <PageHeader icon={<Wallet size={24} />} title={t("Finance Dashboard")} subtitle={t("Project budgets, allocation tracking, and the expense ledger.")}>
@@ -131,6 +204,36 @@ export default async function FinanceDashboard() {
           <StatCard label={t("Claims to pay")} value={claimsToPay} icon={<Receipt size={18} />} tone="warning" highlight={claimsToPay > 0} href="/expenditure" hint={t("Approved expenditure claims")} />
           <StatCard label={t("Active Projects")} value={activeProjects} icon={<FolderOpen size={18} />} tone="success" />
         </StatGrid>
+      </section>
+
+      <section aria-labelledby="trends">
+        <h2 id="trends" className="text-xs font-semibold uppercase tracking-wider text-(--muted-2) mb-2">{t("Trends")}</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title={t("Spend by category")} description={<>{t("Paid expenses, all scopes")} · <span className="tabular-nums">{inr(totalSpent)}</span></>}
+            empty={totalSpent === 0} emptyTitle={t("No expenses paid yet.")}>
+            <DonutChart slices={categorySlices} centerLabel={t("paid (₹)")}
+              ariaLabel={`${t("Spend by category")}: ${categorySlices.map((c) => `${c.label} ${inr(c.value)}`).join(", ")}`} />
+          </ChartCard>
+
+          <ChartCard title={t("Paid per month")} description={t("Last 12 months, by payment date (₹)")}
+            empty={monthTotal === 0} emptyTitle={t("No expenses paid in the last 12 months.")}>
+            <LineChart data={monthData} title={t("Paid per month")}
+              ariaLabel={`${t("Paid per month")}: ${inr(monthTotal)} · ${t("Last 12 months, by payment date (₹)")}`} />
+          </ChartCard>
+
+          <ChartCard title={t("Expense pipeline")} description={t("Requests at each stage, with the amount waiting there")}
+            action={<Button variant="link" href="/finance/expenses">{t("View all")}</Button>}
+            empty={pipelineTotal === 0} emptyTitle={t("No expenses submitted yet.")}>
+            <BarList items={pipelineItems} ariaLabel={`${t("Expense pipeline")}: ${legend(pipelineItems)}`} unit={t("requests")} showSwatch />
+          </ChartCard>
+
+          <ChartCard title={t("Claims by status")} description={t("Expenditure claims, all time")}
+            action={<Button variant="link" href="/expenditure">{t("View all")}</Button>}
+            empty={claimTotal === 0} emptyTitle={t("No claims yet.")}>
+            <DonutChart slices={claimSlices} centerLabel={t("claims")} unit={t("claims")}
+              ariaLabel={`${t("Claims by status")}: ${legend(claimSlices)}`} />
+          </ChartCard>
+        </div>
       </section>
 
       <DashboardGrid
@@ -201,24 +304,6 @@ export default async function FinanceDashboard() {
               <Alert tone="warning" title={<>{t("Case & activity bills (no project)")} · <span className="tabular-nums">{inr(unallocated)}</span></>}>
                 {t("Paid bills on cases/activities that aren't linked to a project. Link the case to a project so this money draws from the right budget.")}
               </Alert>
-            )}
-
-            {Object.keys(orgCategory).length > 0 && (
-              <section className="rounded-[var(--radius-card)] border p-4 sm:p-5" style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
-                <h2 className="text-sm font-bold text-(--text) mb-3">{t("Org-wide spend by category")}</h2>
-                <ul className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {Object.entries(orgCategory).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => {
-                    const pct = totalSpent > 0 ? Math.round((amt / totalSpent) * 100) : 0;
-                    return (
-                      <li key={cat} className="rounded-[var(--radius-control)] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
-                        <p className="text-[11px] text-(--muted) uppercase tracking-wide">{CATEGORY_LABEL[cat] ?? cat}</p>
-                        <p className="text-base font-bold text-(--text) tabular-nums">{inr(amt)}</p>
-                        <p className="text-[11px] text-(--muted)">{pct}% {t("of total")}</p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
             )}
 
             <QueueCard title="Recent paid expenses (ledger)" count={paidExpenses.length} href="/finance/expenses" empty={{ title: "No expenses paid yet." }}>
