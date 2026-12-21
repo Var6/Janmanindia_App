@@ -7,6 +7,8 @@ import { Skeleton, SkeletonRow } from "@/components/ui/Skeleton";
 import { localInputToISO } from "@/lib/datetime";
 import MentionInput, { MentionText, type MentionMember } from "./MentionInput";
 import { useT } from "@/components/i18n/LanguageProvider";
+import Drawer from "@/components/ui/Drawer";
+import EntityHistory from "@/components/audit/EntityHistory";
 
 interface TodoComment {
   _id: string;
@@ -80,6 +82,8 @@ const STATUS_STYLE: Record<string, { bg: string; color: string; label: string }>
 const ASSIGNABLE_ROLES = ["director", "superadmin", "administrator", "hr", "litigation"];
 
 export default function ActivityPlanner({ currentUserId, currentRole }: Props) {
+  // Per-activity change history from the organisation audit log.
+  const [historyFor, setHistoryFor] = useState<Activity | null>(null);
   const t = useT();
   const [items, setItems] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -650,11 +654,16 @@ export default function ActivityPlanner({ currentUserId, currentRole }: Props) {
                             🗓 {resched ? t("Close") : t("Reschedule")}
                           </button>
                         )}
+                        <button onClick={() => setHistoryFor(a)}
+                          className="px-2.5 py-1 text-[12px] font-semibold rounded border ml-auto"
+                          style={{ borderColor: "var(--border)", color: "var(--muted)" }}>
+                          {t("History")}
+                        </button>
                         {(isCreator || currentRole === "director" || currentRole === "superadmin") && (
                           <button onClick={() => remove(a._id)} disabled={busyId === a._id}
-                            className="px-2.5 py-1 text-[12px] font-semibold rounded ml-auto disabled:opacity-50"
+                            className="px-2.5 py-1 text-[12px] font-semibold rounded disabled:opacity-50"
                             style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
-                            {t("Delete")}
+                            {t("Archive")}
                           </button>
                         )}
                       </div>
@@ -699,6 +708,10 @@ export default function ActivityPlanner({ currentUserId, currentRole }: Props) {
           })}
         </div>
       )}
+
+      <Drawer open={!!historyFor} onClose={() => setHistoryFor(null)} title={historyFor ? `${t("History")} · ${historyFor.title}` : t("History")}>
+        {historyFor && <EntityHistory type="activity" id={historyFor._id} />}
+      </Drawer>
     </div>
   );
 }

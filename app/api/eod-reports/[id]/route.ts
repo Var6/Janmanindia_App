@@ -5,6 +5,8 @@ import EodReport from "@/models/EodReport";
 import HeadLawyer from "@/models/HeadLawyer";
 import User from "@/models/User";
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
+import { eodLabel } from "../_lib/audit";
 
 const SUPERVISOR_ROLES = ["hr", "director", "superadmin"] as const;
 
@@ -70,6 +72,17 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
 
     const report = await EodReport.findById(id);
     if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const fromStatus = report.invoiceStatus;
+    const log = (summary: string) => recordAudit({
+      actor: session,
+      entityType: "eodReport",
+      entityId: report._id,
+      entityLabel: eodLabel(report),
+      action: "update",
+      summary,
+      changes: [{ field: "invoiceStatus", from: fromStatus, to: report.invoiceStatus }],
+      meta: notes ? { notes } : undefined,
+    });
 
     if (action === "hr_verify") {
       if (!["hr", "director", "superadmin"].includes(session.role)) {
@@ -93,6 +106,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
         report.reviewedBy = new mongoose.Types.ObjectId(session.id); // legacy
       }
       await report.save();
+      await log(isLitigation ? "HR verified the invoice" : "HR verified and approved the invoice");
       return NextResponse.json({ report });
     }
 
@@ -122,6 +136,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       report.invoiceStatus = "approved";
       report.reviewedBy = new mongoose.Types.ObjectId(session.id); // legacy
       await report.save();
+      await log("Approved the invoice");
       return NextResponse.json({ report });
     }
 
@@ -136,6 +151,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       report.rejectionReason = notes ?? "No reason given";
       report.reviewedBy = new mongoose.Types.ObjectId(session.id);
       await report.save();
+      await log(`Rejected the invoice: ${report.rejectionReason}`);
       return NextResponse.json({ report });
     }
 

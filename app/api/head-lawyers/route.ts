@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import HeadLawyer from "@/models/HeadLawyer";
 import User from "@/models/User";
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
 
 const APPROVER_ROLES = ["director", "superadmin"];
 
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Upsert: one head lawyer per district
+    const previous = await HeadLawyer.findOne({ district: cleanDistrict }).populate("user", "name").lean();
     const head = await HeadLawyer.findOneAndUpdate(
       { district: cleanDistrict },
       {
@@ -54,6 +56,18 @@ export async function POST(request: NextRequest) {
       },
       { new: true, upsert: true }
     );
+    const previousName = (previous?.user as { name?: string } | null)?.name;
+    await recordAudit({
+      actor: session,
+      entityType: "headLawyer",
+      entityId: head._id,
+      entityLabel: `${cleanDistrict} · ${candidate.name}`,
+      action: previous ? "update" : "create",
+      summary: previous
+        ? `Head lawyer for ${cleanDistrict}: ${previousName ?? "—"} → ${candidate.name}`
+        : `Appointed ${candidate.name} head lawyer for ${cleanDistrict}`,
+      changes: previous ? [{ field: "user", from: previousName ?? null, to: candidate.name }] : [],
+    });
 
     return NextResponse.json({ head }, { status: 201 });
   } catch (e) {
@@ -73,7 +87,20 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const district = searchParams.get("district");
     if (!district) return NextResponse.json({ error: "district is required" }, { status: 400 });
+    const head = await HeadLawyer.findOne({ district }).populate("user", "name").lean();
+    if (!head) return NextResponse.json({ ok: true });
+    // The district slot must free up for the next appointment, so this is a
+    // permanent removal; the log keeps who held it and who removed them.
     await HeadLawyer.deleteOne({ district });
+    const name = (head.user as { name?: string } | null)?.name ?? "—";
+    await recordAudit({
+      actor: session,
+      entityType: "headLawyer",
+      entityId: head._id,
+      entityLabel: `${district} · ${name}`,
+      action: "purge",
+      summary: `Removed ${name} as head lawyer for ${district}`,
+    });
     return NextResponse.json({ ok: true });
   } catch (e) {
     if (e instanceof Response) return e;

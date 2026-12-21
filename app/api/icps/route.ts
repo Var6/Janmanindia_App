@@ -5,6 +5,7 @@ import Icp from "@/models/Icp";
 import Case from "@/models/Case";
 import User from "@/models/User";
 import mongoose from "mongoose";
+import { caseLabel, diffChanges, recordAudit } from "@/lib/audit";
 
 const SW_ROLES = ["socialworker", "director", "superadmin"];
 
@@ -102,6 +103,9 @@ export async function POST(request: NextRequest) {
 
     if (payload.status === "complete") payload.finalisedAt = new Date();
 
+    // Snapshot first so the log can say whether this was a first save or an edit.
+    const existing = await Icp.findOne({ case: caseId }).lean();
+
     const icp = await Icp.findOneAndUpdate(
       { case: caseId },
       {
@@ -114,6 +118,25 @@ export async function POST(request: NextRequest) {
       },
       { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
     );
+
+    if (icp) {
+      const label = `ICP · ${caseLabel(caseDoc)}`;
+      if (existing) {
+        const changes = diffChanges(existing, icp.toObject(), Object.keys(payload));
+        if (changes.length) {
+          await recordAudit({
+            actor: session, entityType: "icp", entityId: String(icp._id), entityLabel: label,
+            action: "update", changes,
+            summary: payload.status === "complete" && existing.status !== "complete" ? "Finalised the ICP" : undefined,
+          });
+        }
+      } else {
+        await recordAudit({
+          actor: session, entityType: "icp", entityId: String(icp._id), entityLabel: label,
+          action: "create", meta: { case: String(caseId), status: icp.status },
+        });
+      }
+    }
     return NextResponse.json({ icp }, { status: 201 });
   } catch (e) {
     if (e instanceof Response) return e;

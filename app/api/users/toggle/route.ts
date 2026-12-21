@@ -4,12 +4,13 @@ import { connectDB } from "@/lib/mongoose";
 import { requireRole } from "@/lib/auth";
 import User from "@/models/User";
 import Asset from "@/models/Asset";
+import { recordAudit } from "@/lib/audit";
 
 /** POST /api/users/toggle?id=...&active=true|false — activate/deactivate.
  *  When deactivating, blocks if employee still has assets in 'assigned' status. */
 export async function POST(request: NextRequest) {
   try {
-    await requireRole("hr", "director", "superadmin");
+    const session = await requireRole("hr", "director", "superadmin");
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     const active = searchParams.get("active") === "true";
@@ -33,7 +34,17 @@ export async function POST(request: NextRequest) {
     if (!active) update.exitedAt = new Date();
     else update.$unset = { exitedAt: "" };
 
-    await User.findByIdAndUpdate(id, update);
+    const user = await User.findByIdAndUpdate(id, update).select("name role isActive");
+    if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    await recordAudit({
+      actor: session,
+      entityType: "user",
+      entityId: id,
+      entityLabel: [user.name, user.role ? `(${user.role})` : ""].filter(Boolean).join(" "),
+      action: "update",
+      summary: active ? `Reactivated ${user.name}` : `Deactivated ${user.name} (offboarded)`,
+      changes: [{ field: "isActive", from: user.isActive, to: active }],
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof Response) return err;

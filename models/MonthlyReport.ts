@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 /**
  * A monthly programme report filed by a lawyer (District Legal Fellowship) or a
@@ -47,6 +48,7 @@ const monthlyReportSchema = new Schema<IMonthlyReport>(
 // One report per person per month — editing re-saves the same document.
 monthlyReportSchema.index({ submittedBy: 1, month: 1 }, { unique: true });
 monthlyReportSchema.index({ type: 1, month: 1, createdAt: -1 });
+monthlyReportSchema.plugin(softDelete);
 
 const MonthlyReport: Model<IMonthlyReport> =
   (mongoose.models.MonthlyReport as Model<IMonthlyReport>) ||

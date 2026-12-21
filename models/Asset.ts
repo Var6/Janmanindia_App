@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type AssetStatus = "assigned" | "returned" | "lost" | "damaged";
 
@@ -42,6 +43,7 @@ const assetSchema = new Schema<IAsset>(
 );
 
 assetSchema.index({ employee: 1, status: 1 });
+assetSchema.plugin(softDelete);
 
 const Asset: Model<IAsset> =
   (mongoose.models.Asset as Model<IAsset>) ||

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import MonthlyReport from "@/models/MonthlyReport";
+import { recordAudit } from "@/lib/audit";
+import { monthlyReportLabel } from "./_lib/audit";
 import { templateForRole } from "@/lib/monthly-report-templates";
 import mongoose from "mongoose";
 
@@ -65,7 +67,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "A valid month (YYYY-MM) is required." }, { status: 400 });
     }
 
-    const existing = await MonthlyReport.findOne({ submittedBy: session.id, month }).select("_id").lean();
+    // Archived reports still hold the (submitter, month) slot, so look past the
+    // soft-delete filter: an archived one must be restored, not duplicated.
+    const existing = await MonthlyReport.findOne({ submittedBy: session.id, month })
+      .setOptions({ withDeleted: true })
+      .select("_id deletedAt")
+      .lean<{ _id: unknown; deletedAt?: Date | null } | null>();
+    if (existing?.deletedAt) {
+      return NextResponse.json(
+        { error: "An archived report exists for this month. Ask a director or superadmin to restore it from the Audit log.", id: String(existing._id) },
+        { status: 409 }
+      );
+    }
     if (existing) {
       return NextResponse.json(
         { error: "You already have a report for this month. Open it to edit.", id: String(existing._id) },
@@ -83,6 +96,13 @@ export async function POST(request: NextRequest) {
       header: header && typeof header === "object" ? header : {},
       sections: sections && typeof sections === "object" ? sections : {},
       status: "submitted",
+    });
+    await recordAudit({
+      actor: session,
+      entityType: "monthlyReport",
+      entityId: report._id,
+      entityLabel: monthlyReportLabel(report),
+      action: "create",
     });
 
     return NextResponse.json({ report }, { status: 201 });

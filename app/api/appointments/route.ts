@@ -5,8 +5,33 @@ import Appointment from "@/models/Appointment";
 import User from "@/models/User";
 import mongoose from "mongoose";
 import { createEvent, updateEvent, deleteEvent, getBusyIntervals, suggestFreeSlots } from "@/lib/google-calendar";
+import { diffChanges, recordAudit, type Actor } from "@/lib/audit";
 
 const DEFAULT_DURATION_MIN = 30;
+
+/* ── Audit helpers ────────────────────────────────────────────────────────── */
+const APT_FIELDS = ["status", "proposedDate", "endDate", "responseNotes", "swNotes", "litigationNotes", "litigationMember"] as const;
+
+type AptLike = { _id: unknown; reason?: string | null; proposedDate?: Date | null; toObject(): unknown };
+
+/** "Follow-up on FIR · 14 Jan 2026, 10:30 am" — what every appointment audit row is called. */
+function aptLabel(a: { reason?: string | null; proposedDate?: Date | null }): string {
+  const when = a.proposedDate
+    ? new Date(a.proposedDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })
+    : "";
+  return [a.reason || "Appointment", when].filter(Boolean).join(" · ");
+}
+
+async function logAptCreate(actor: Actor, apt: AptLike, summary: string, meta?: Record<string, unknown>): Promise<void> {
+  await recordAudit({ actor, entityType: "appointment", entityId: String(apt._id), entityLabel: aptLabel(apt), action: "create", summary, meta });
+}
+
+async function logAptUpdate(actor: Actor, apt: AptLike, before: unknown, summary: string): Promise<void> {
+  await recordAudit({
+    actor, entityType: "appointment", entityId: String(apt._id), entityLabel: aptLabel(apt),
+    action: "update", summary, changes: diffChanges(before, apt.toObject(), APT_FIELDS),
+  });
+}
 
 /** Best-effort: push a new appointment to the requester's Google Calendar (if they
  *  connected). Saves the eventId on the appointment so we can update/delete it
@@ -219,6 +244,7 @@ export async function POST(request: NextRequest) {
         proposedDate, endDate, reason,
         status: "pending_sw",
       });
+      await logAptCreate(session, appointment, `Requested an appointment with ${sw.name ?? "a social worker"}`, { flow: "community_sw", socialWorker: swId });
       return NextResponse.json({ appointment }, { status: 201 });
     }
 
@@ -318,6 +344,9 @@ export async function POST(request: NextRequest) {
         proposedDate, endDate, reason,
         coAttendeeIds,
       );
+      await logAptCreate(session, appointment, `Booked ${aptLabel(appointment)}`, {
+        flow: "direct", requestee: requesteeId, coAttendees: coAttendeeIds.length,
+      });
       return NextResponse.json({ appointment }, { status: 201 });
     }
 
@@ -351,6 +380,7 @@ export async function PATCH(request: NextRequest) {
 
     const apt = await Appointment.findById(appointmentId);
     if (!apt) return NextResponse.json({ error: "Appointment not found" }, { status: 404 });
+    const before = apt.toObject();
 
     if (action === "reschedule") {
       // Either party (requester or requestee) may propose a new time. The
@@ -372,6 +402,7 @@ export async function PATCH(request: NextRequest) {
       await apt.save();
       const reqId = apt.requester ? String(apt.requester) : (apt.community ? String(apt.community) : "");
       if (reqId) void updateGoogleCalendar(String(apt._id), reqId, apt.proposedDate, apt.endDate ?? new Date(apt.proposedDate.getTime() + DEFAULT_DURATION_MIN * 60_000));
+      await logAptUpdate(session, apt, before, `Rescheduled to ${aptLabel({ proposedDate: apt.proposedDate })}`);
       return NextResponse.json({ appointment: apt });
     }
 
@@ -382,6 +413,7 @@ export async function PATCH(request: NextRequest) {
       apt.status = decision === "approve" ? "confirmed" : "rejected";
       if (notes) apt.responseNotes = notes;
       await apt.save();
+      await logAptUpdate(session, apt, before, decision === "approve" ? "Accepted the appointment" : "Declined the appointment");
       return NextResponse.json({ appointment: apt });
     }
 
@@ -392,6 +424,7 @@ export async function PATCH(request: NextRequest) {
       await apt.save();
       const reqId = apt.requester ? String(apt.requester) : (apt.community ? String(apt.community) : "");
       if (reqId) void deleteGoogleCalendar(String(apt._id), reqId);
+      await logAptUpdate(session, apt, before, "Cancelled the appointment");
       return NextResponse.json({ appointment: apt });
     }
 
@@ -403,6 +436,9 @@ export async function PATCH(request: NextRequest) {
       if (litigationMemberId) apt.litigationMember = new mongoose.Types.ObjectId(litigationMemberId);
       if (notes) apt.swNotes = notes;
       await apt.save();
+      await logAptUpdate(session, apt, before, action === "approve_sw"
+        ? `Approved by the social worker${litigationMemberId ? " and referred to litigation" : ""}`
+        : "Declined by the social worker");
       return NextResponse.json({ appointment: apt });
     }
 
@@ -413,6 +449,7 @@ export async function PATCH(request: NextRequest) {
       apt.status = action === "confirm_litigation" ? "confirmed_litigation" : "rejected";
       if (notes) apt.litigationNotes = notes;
       await apt.save();
+      await logAptUpdate(session, apt, before, action === "confirm_litigation" ? "Confirmed by litigation" : "Declined by litigation");
       return NextResponse.json({ appointment: apt });
     }
 

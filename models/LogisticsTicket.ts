@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type LogisticsCategory =
   | "equipment"   // chair, table, laptop replacement
@@ -56,6 +57,8 @@ const logisticsTicketSchema = new Schema<ILogisticsTicket>(
 );
 
 logisticsTicketSchema.index({ status: 1, urgency: 1, createdAt: -1 });
+
+logisticsTicketSchema.plugin(softDelete);
 
 const LogisticsTicket: Model<ILogisticsTicket> =
   (mongoose.models.LogisticsTicket as Model<ILogisticsTicket>) ||

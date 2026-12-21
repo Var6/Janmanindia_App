@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import AanganChild from "@/models/AanganChild";
+import { recordAudit } from "@/lib/audit";
 
 const ALLOWED = ["socialworker", "director", "superadmin"];
 const CONCERNS = ["low", "medium", "high", "critical"];
@@ -29,6 +30,12 @@ export async function POST(req: NextRequest) {
       fieldworker: String(b.fw ?? b.fieldworker ?? "").trim(),
       lastVisitDate: b.date ? new Date(b.date) : undefined,
       createdBy: mongoose.Types.ObjectId.isValid(session.id) ? new mongoose.Types.ObjectId(session.id) : undefined,
+    });
+    await recordAudit({
+      actor: session, entityType: "aangan", entityId: String(child._id),
+      entityLabel: `Child · ${child.name}`, action: "create",
+      summary: `Registered child ${child.name}`,
+      meta: { kind: "child", district: child.district, concern: child.concern },
     });
     return NextResponse.json({ ok: true, id: String(child._id) }, { status: 201 });
   } catch (err) {

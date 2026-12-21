@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
       }
     }
     rows.sort((a, b) => (b.deletedAt ?? "").localeCompare(a.deletedAt ?? ""));
-    return NextResponse.json({ rows }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ rows, types: Object.keys(ARCHIVABLE) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error("GET /api/audit/archived", error);

@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import { ConfirmDialog } from "@/components/ui/Dialog";
+import Button from "@/components/ui/Button";
 import { useT } from "@/components/i18n/LanguageProvider";
 
 interface Grievance {
@@ -19,6 +21,8 @@ interface Grievance {
   createdAt: string;
   submittedBy: { _id: string; name: string; email: string; role: string; employeeId?: string } | null;
   respondedBy?: { name: string; role: string } | null;
+  /** Set by the API: the submitter, or a director / superadmin. */
+  canDelete?: boolean;
 }
 
 const STATUS_TABS: { key: "all" | Grievance["status"]; label: string }[] = [
@@ -43,6 +47,7 @@ export default function HrGrievancesPage() {
   const [filter, setFilter] = useState<"all" | Grievance["status"]>("all");
   const [responding, setResponding] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState<Grievance | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,6 +74,22 @@ export default function HrGrievancesPage() {
       } else {
         await load();
         setResponding(null);
+      }
+    } finally { setBusyId(null); }
+  }
+
+  async function archive() {
+    if (!archiving) return;
+    const id = archiving._id;
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/grievances/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error ?? t("Failed"));
+      } else {
+        setArchiving(null);
+        await load();
       }
     } finally { setBusyId(null); }
   }
@@ -210,6 +231,11 @@ export default function HrGrievancesPage() {
                         {t("Close")}
                       </button>
                     )}
+                    {g.canDelete && (
+                      <Button variant="dangerSoft" size="sm" onClick={() => setArchiving(g)} disabled={busyId === g._id} className="ml-auto">
+                        {t("Archive")}
+                      </Button>
+                    )}
                   </div>
                 )}
               </article>
@@ -217,6 +243,17 @@ export default function HrGrievancesPage() {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={archiving !== null}
+        onCancel={() => setArchiving(null)}
+        onConfirm={archive}
+        busy={archiving !== null && busyId === archiving._id}
+        danger
+        title={t("Archive this grievance?")}
+        description={archiving ? `${archiving.subject} — ${t("It will disappear from every list. A director or superadmin can restore it from the audit log.")}` : undefined}
+        confirmLabel={t("Archive")}
+      />
     </div>
   );
 }

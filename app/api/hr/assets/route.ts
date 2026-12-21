@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireRole } from "@/lib/auth";
+import { recordAudit } from "@/lib/audit";
+import { assetLabel } from "./_lib/audit";
 import Asset, { type AssetType } from "@/models/Asset";
 
 const VALID_TYPES: AssetType[] = [
@@ -67,6 +69,15 @@ export async function POST(req: NextRequest) {
       status: "assigned",
       assignedBy: new mongoose.Types.ObjectId(session.id),
       assignedAt: new Date(),
+    });
+    await recordAudit({
+      actor: session,
+      entityType: "asset",
+      entityId: asset._id,
+      entityLabel: assetLabel(asset),
+      action: "create",
+      summary: `Assigned ${assetLabel(asset)}`,
+      meta: { employee },
     });
 
     return NextResponse.json({ asset }, { status: 201 });

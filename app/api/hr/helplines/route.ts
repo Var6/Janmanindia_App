@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireRole, requireSession } from "@/lib/auth";
+import { recordAudit } from "@/lib/audit";
 import DistrictHelpline from "@/models/DistrictHelpline";
 
 /** GET /api/hr/helplines — list every district helpline (any authenticated). */
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
     }
 
     await connectDB();
+    const previous = await DistrictHelpline.findOne({ district: district.trim() }).lean();
     const helpline = await DistrictHelpline.findOneAndUpdate(
       { district: district.trim() },
       {
@@ -50,6 +52,23 @@ export async function POST(req: NextRequest) {
       },
       { upsert: true, new: true }
     );
+    const FIELDS = ["primaryName", "primaryPhone", "secondaryName", "secondaryPhone", "notes"] as const;
+    const before = (previous ?? {}) as unknown as Record<string, unknown>;
+    const after = helpline.toObject() as unknown as Record<string, unknown>;
+    const changes = previous
+      ? FIELDS.filter((f) => String(before[f] ?? "") !== String(after[f] ?? ""))
+          .map((f) => ({ field: f, from: before[f] ?? null, to: after[f] ?? null }))
+      : [];
+    if (!previous || changes.length) {
+      await recordAudit({
+        actor: session,
+        entityType: "helpline",
+        entityId: helpline._id,
+        entityLabel: `${helpline.district} · ${helpline.primaryName}`,
+        action: previous ? "update" : "create",
+        changes,
+      });
+    }
     return NextResponse.json({ helpline }, { status: 201 });
   } catch (err) {
     if (err instanceof Response) return err;

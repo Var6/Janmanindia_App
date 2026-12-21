@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import CarePlan from "@/models/CarePlan";
 import Case from "@/models/Case";
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
 
 const SW_ROLES = ["socialworker", "director", "superadmin"];
 
@@ -91,6 +92,16 @@ export async function POST(request: NextRequest) {
         completed: false,
       })),
       sessions: [],
+    });
+
+    // Confidential notes are deliberately left out of the log.
+    await recordAudit({
+      actor: session,
+      entityType: "carePlan",
+      entityId: String(plan._id),
+      entityLabel: plan.title,
+      action: "create",
+      meta: { category, priority: plan.priority, case: plan.case ? String(plan.case) : undefined },
     });
 
     return NextResponse.json({ plan }, { status: 201 });

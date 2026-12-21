@@ -5,6 +5,8 @@ import DailyReport from "@/models/DailyReport";
 import "@/models/User";  // populate
 import "@/models/Case";  // populate
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
+import { dailyReportLabel } from "./_lib/audit";
 
 const SUPERVISOR_ROLES = ["hr", "director", "superadmin"];
 
@@ -86,11 +88,22 @@ export async function POST(request: NextRequest) {
 
     if (payload.status === "submitted") payload.submittedAt = new Date();
 
+    const existed = await DailyReport.exists({ preparedBy: session.id, reportDate });
     const report = await DailyReport.findOneAndUpdate(
       { preparedBy: session.id, reportDate },
       { $set: { ...payload, preparedBy: session.id, reportDate } },
       { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
     );
+    await recordAudit({
+      actor: session,
+      entityType: "dailyReport",
+      entityId: report._id,
+      entityLabel: dailyReportLabel(report, session.name),
+      action: existed ? "update" : "create",
+      summary: existed
+        ? (payload.status === "submitted" ? "Submitted the daily report" : "Updated the daily report")
+        : undefined,
+    });
     return NextResponse.json({ report }, { status: 201 });
   } catch (e) {
     if (e instanceof Response) return e;

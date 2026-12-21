@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type TrainingFileType = "pdf" | "doc" | "ppt" | "image" | "video" | "other";
 export type TrainingStatus = "pending" | "approved" | "rejected";
@@ -35,6 +36,8 @@ const trainingMaterialSchema = new Schema<ITrainingMaterial>(
 );
 
 trainingMaterialSchema.index({ status: 1, createdAt: -1 });
+
+trainingMaterialSchema.plugin(softDelete);
 
 const TrainingMaterial: Model<ITrainingMaterial> =
   (mongoose.models.TrainingMaterial as Model<ITrainingMaterial>) ||

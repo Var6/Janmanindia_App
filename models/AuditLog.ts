@@ -3,7 +3,7 @@ import mongoose, { Schema, Document, Model } from "mongoose";
 /**
  * Organisation-wide, append-only change log.
  *
- * One row per create / update / archive / restore of any record that people
+ * One row per create / update / archive / restore / permanent delete of any record that people
  * can manage — cases, projects, activities, schemes, expenses, grievances…
  * Each row names the record in plain words (`entityLabel`, e.g.
  * "JMI-2026-00012 · Sita Devi v. State"), what changed (`changes`), and who
@@ -23,7 +23,7 @@ export interface IAuditActor {
   role: string;
 }
 
-export type AuditAction = "create" | "update" | "delete" | "restore";
+export type AuditAction = "create" | "update" | "delete" | "restore" | "purge";
 
 export interface IAuditLog extends Document {
   entityType: string;
@@ -54,7 +54,7 @@ const auditLogSchema = new Schema<IAuditLog>(
     entityType:  { type: String, required: true, index: true },
     entityId:    { type: Schema.Types.ObjectId, required: true },
     entityLabel: { type: String, required: true, trim: true },
-    action:      { type: String, enum: ["create", "update", "delete", "restore"], required: true, index: true },
+    action:      { type: String, enum: ["create", "update", "delete", "restore", "purge"], required: true, index: true },
     summary:     { type: String, required: true, trim: true },
     changes:     { type: [changeSchema], default: [] },
     actor: {

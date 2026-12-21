@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import Expense from "@/models/Expense";
+import { recordAudit } from "@/lib/audit";
+import { expenseLabel } from "./_lib/audit";
 import Project from "@/models/Project";
 import Case from "@/models/Case";
 import mongoose from "mongoose";
@@ -144,6 +146,14 @@ export async function POST(request: NextRequest) {
       submittedBy: session.id,
       submittedRole: session.role,
       submittedAt: new Date(),
+    });
+    await recordAudit({
+      actor: session,
+      entityType: "expense",
+      entityId: expense._id,
+      entityLabel: expenseLabel(expense),
+      action: "create",
+      meta: { project: projectId || undefined, case: caseId || undefined, activity: activityId || undefined },
     });
 
     return NextResponse.json({ expense }, { status: 201 });

@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import AanganIntervention from "@/models/AanganIntervention";
+import AanganChild from "@/models/AanganChild";
+import { recordAudit } from "@/lib/audit";
 
 const ALLOWED = ["socialworker", "director", "superadmin"];
 const STAGES = ["planned", "ongoing", "resolved"];
@@ -27,6 +29,13 @@ export async function POST(req: NextRequest) {
       date: b.date ? new Date(b.date) : new Date(),
       lead: String(b.lead ?? "").trim(),
       createdBy: mongoose.Types.ObjectId.isValid(session.id) ? new mongoose.Types.ObjectId(session.id) : undefined,
+    });
+    const child = await AanganChild.findById(childId).select("name").lean();
+    await recordAudit({
+      actor: session, entityType: "aangan", entityId: String(item._id),
+      entityLabel: `Intervention · ${type}${child?.name ? ` · ${child.name}` : ""}`, action: "create",
+      summary: `Added ${type} intervention${child?.name ? ` for ${child.name}` : ""}`,
+      meta: { kind: "intervention", child: childId, stage: item.stage },
     });
     return NextResponse.json({ ok: true, id: String(item._id) }, { status: 201 });
   } catch (err) {

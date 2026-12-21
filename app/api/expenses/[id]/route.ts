@@ -4,6 +4,8 @@ import { requireSession } from "@/lib/auth";
 import Expense from "@/models/Expense";
 import Project from "@/models/Project";
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
+import { expenseLabel } from "../_lib/audit";
 
 /**
  * Approval pipeline:
@@ -29,6 +31,17 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       notes?: string;
     };
     const stamp = { by: new mongoose.Types.ObjectId(session.id), at: new Date(), notes: notes?.trim() };
+    const fromStatus = expense.status;
+    const log = (summary: string) => recordAudit({
+      actor: session,
+      entityType: "expense",
+      entityId: expense._id,
+      entityLabel: expenseLabel(expense),
+      action: "update",
+      summary,
+      changes: [{ field: "status", from: fromStatus, to: expense.status }],
+      meta: notes?.trim() ? { notes: notes.trim() } : undefined,
+    });
 
     // Approval is flat: HR, Finance, or Director can sign off at either
     // stage. We keep the two-stage status enum for audit (so "approved by
@@ -46,6 +59,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       expense.status = "hr_verified";
       expense.hrVerification = stamp;
       await expense.save();
+      await log("Verified the expense");
       return NextResponse.json({ expense });
     }
 
@@ -59,6 +73,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       expense.status = "director_approved";
       expense.directorApproval = stamp;
       await expense.save();
+      await log("Approved the expense");
       return NextResponse.json({ expense });
     }
 
@@ -87,6 +102,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       expense.status = "paid";
       if (!expense.payment) expense.payment = stamp;
       await expense.save();
+      await log(`Marked paid · ₹${expense.amount.toLocaleString("en-IN")}`);
       return NextResponse.json({ expense });
     }
 
@@ -103,6 +119,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       expense.status = "rejected";
       expense.rejection = { stage, ...stamp };
       await expense.save();
+      await log(`Rejected the expense: ${notes.trim()}`);
       return NextResponse.json({ expense });
     }
 

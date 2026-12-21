@@ -4,6 +4,10 @@ import { connectDB } from "@/lib/mongoose";
 import { requireRole, requireSession } from "@/lib/auth";
 import SosAlert, { type SosStage } from "@/models/SosAlert";
 import User from "@/models/User";
+import { diffChanges, recordAudit } from "@/lib/audit";
+
+const SOS_FIELDS = ["status", "stage", "assignedTo"] as const;
+const sosLabel = (a: { location?: string | null }) => `SOS · ${a.location || "unknown location"}`;
 
 /** A PLV is a community member whose volunteer request has been approved. They
  *  log in as `community` but get the first tier of the SOS ladder. */
@@ -134,10 +138,17 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "You can't act on this alert at its current stage." }, { status: 403 });
     }
 
+    const before = alert.toObject();
+
     if (action === "resolve") {
       alert.status = "resolved";
       alert.stage = "resolved";
       await alert.save();
+      await recordAudit({
+        actor: session, entityType: "sos", entityId: String(alert._id), entityLabel: sosLabel(alert),
+        action: "update", summary: "Resolved the SOS alert",
+        changes: diffChanges(before, alert.toObject(), SOS_FIELDS),
+      });
       return NextResponse.json({ alert: alert.toObject() });
     }
 
@@ -154,6 +165,12 @@ export async function PATCH(request: NextRequest) {
     (alert.escalations ??= []).push({ by: oid(session.id), fromStage: current, toStage, at: now });
     if (assignedTo && mongoose.Types.ObjectId.isValid(assignedTo)) alert.assignedTo = oid(assignedTo);
     await alert.save();
+
+    await recordAudit({
+      actor: session, entityType: "sos", entityId: String(alert._id), entityLabel: sosLabel(alert),
+      action: "update", summary: `Escalated the SOS alert from ${current} to ${toStage}`,
+      changes: diffChanges(before, alert.toObject(), SOS_FIELDS),
+    });
 
     return NextResponse.json({ alert: alert.toObject() });
   } catch (error) {

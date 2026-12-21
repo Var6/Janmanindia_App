@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import TrainingMaterial, { type TrainingFileType } from "@/models/TrainingMaterial";
+import { recordAudit } from "@/lib/audit";
 
 const VALID_TYPES: TrainingFileType[] = ["pdf", "doc", "ppt", "image", "video", "other"];
 
@@ -54,6 +55,16 @@ export async function POST(req: NextRequest) {
       fileType,
       uploadedBy: new mongoose.Types.ObjectId(session.id),
       status: "pending",
+    });
+
+    await recordAudit({
+      actor: session,
+      entityType: "trainingMaterial",
+      entityId: String(material._id),
+      entityLabel: material.title,
+      action: "create",
+      summary: `Uploaded ${material.title} (awaiting review)`,
+      meta: { fileType, category: material.category },
     });
 
     return NextResponse.json({ material }, { status: 201 });

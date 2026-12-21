@@ -3,6 +3,8 @@ import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import TrainingSession from "@/models/TrainingSession";
 import { syncTrainingCreate } from "@/lib/training-calendar-sync";
+import { recordAudit } from "@/lib/audit";
+import { sessionLabel } from "./_lib/audit";
 
 const SW_ROLES = ["socialworker", "director", "superadmin", "hr"];
 
@@ -80,6 +82,15 @@ export async function POST(request: NextRequest) {
 
     // Best-effort: push to the conductor's Google Calendar (if connected).
     void syncTrainingCreate(String(created._id));
+
+    await recordAudit({
+      actor: session,
+      entityType: "trainingSession",
+      entityId: String(created._id),
+      entityLabel: sessionLabel(created),
+      action: "create",
+      meta: { venue: created.venue, district: created.district, capacity: created.capacity },
+    });
 
     return NextResponse.json({ session: created }, { status: 201 });
   } catch (e) {

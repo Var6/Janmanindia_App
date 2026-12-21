@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import Grievance, { type GrievanceCategory } from "@/models/Grievance";
+import { canManage, isPrivileged as isPrivilegedRole, recordAudit } from "@/lib/audit";
+import { grievanceActor, grievanceLabel } from "./_lib/audit";
 
 const VALID_CATEGORIES: GrievanceCategory[] = [
   "harassment","discrimination","workload","compensation",
@@ -48,13 +50,18 @@ export async function GET(request: NextRequest) {
       .populate("respondedBy", "name role")
       .lean();
 
-    // Mask submitter when grievance is anonymous and viewer isn't the submitter
+    // Mask submitter when grievance is anonymous and viewer isn't the submitter.
+    // `canEdit` / `canDelete` tell the UI which controls to show: the
+    // submitter may edit while open and archive their own; director and
+    // superadmin may do both on any grievance.
     const masked = grievances.map((g) => {
       const isOwner = String((g.submittedBy as { _id: unknown } | null)?._id) === session.id;
+      const canDelete = canManage(session, g, "submittedBy");
+      const canEdit = isPrivilegedRole(session.role) || (isOwner && g.status === "open");
       if (g.anonymous && !isOwner) {
-        return { ...g, submittedBy: null };
+        return { ...g, submittedBy: null, canEdit, canDelete };
       }
-      return g;
+      return { ...g, canEdit, canDelete };
     });
 
     return NextResponse.json({ grievances: masked });
@@ -97,6 +104,15 @@ export async function POST(req: NextRequest) {
       incidentLocation: incidentLocation?.trim(),
       involvedPersons: involvedPersons?.trim(),
       status: "open",
+    });
+
+    await recordAudit({
+      actor: grievanceActor(session, grievance),
+      entityType: "grievance",
+      entityId: String(grievance._id),
+      entityLabel: grievanceLabel(grievance),
+      action: "create",
+      meta: { category, anonymous: !!anonymous, againstHr: !!againstHr },
     });
 
     return NextResponse.json({ grievance }, { status: 201 });

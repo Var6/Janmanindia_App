@@ -16,7 +16,7 @@ export default async function AuditLogPage() {
     <div className="space-y-6">
       <PageHeader icon={<History size={24} />} title={t("Audit log")}
         subtitle={t("Every create, edit, archive and restore across the organisation — which record, what changed, who did it and with which role.")} />
-      <AuditLogClient />
+      <AuditLogClient role={session.role} />
     </div>
   );
 }

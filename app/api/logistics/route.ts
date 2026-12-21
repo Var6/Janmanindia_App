@@ -5,6 +5,8 @@ import { requireSession } from "@/lib/auth";
 import LogisticsTicket, {
   type LogisticsCategory, type LogisticsUrgency,
 } from "@/models/LogisticsTicket";
+import { canManage, isPrivileged, recordAudit } from "@/lib/audit";
+import { ticketLabel } from "./_lib/audit";
 
 const VALID_CATEGORIES: LogisticsCategory[] = [
   "equipment", "transport", "supplies", "maintenance", "office", "other",
@@ -46,7 +48,19 @@ export async function GET(request: NextRequest) {
       .populate("assignedTo", "name role")
       .lean();
 
-    return NextResponse.json({ tickets });
+    // `canEdit` / `canDelete` drive the UI: the raiser may edit while the
+    // ticket is open and archive their own; director and superadmin may do
+    // both on any ticket.
+    const withRights = tickets.map((t) => {
+      const isOwner = String((t.raisedBy as { _id: unknown } | null)?._id) === session.id;
+      return {
+        ...t,
+        canEdit: isPrivileged(session.role) || (isOwner && t.status === "open"),
+        canDelete: canManage(session, t, "raisedBy"),
+      };
+    });
+
+    return NextResponse.json({ tickets: withRights });
   } catch (err) {
     if (err instanceof Response) return err;
     return NextResponse.json({ error: "Server error" }, { status: 500 });
@@ -87,6 +101,15 @@ export async function POST(req: NextRequest) {
       district: district?.trim(),
       location: location?.trim(),
       status: "open",
+    });
+
+    await recordAudit({
+      actor: session,
+      entityType: "ticket",
+      entityId: String(ticket._id),
+      entityLabel: ticketLabel(ticket),
+      action: "create",
+      meta: { category, urgency: u, district: district?.trim() || undefined },
     });
 
     return NextResponse.json({ ticket }, { status: 201 });

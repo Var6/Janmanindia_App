@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { SkeletonRow } from "@/components/ui/Skeleton";
+import { ConfirmDialog } from "@/components/ui/Dialog";
+import Button from "@/components/ui/Button";
 import { useT } from "@/components/i18n/LanguageProvider";
 
 export interface Ticket {
@@ -20,6 +22,10 @@ export interface Ticket {
   createdAt: string;
   raisedBy:   { _id: string; name: string; role: string; employeeId?: string; email?: string } | null;
   assignedTo: { name: string; role: string } | null;
+  /** Set by the API: the raiser while the ticket is open, or a director / superadmin. */
+  canEdit?: boolean;
+  /** Set by the API: the raiser, or a director / superadmin. */
+  canDelete?: boolean;
 }
 
 interface Props {
@@ -42,6 +48,10 @@ const URGENCY_STYLE: Record<string, { bg: string; color: string }> = {
 };
 
 const STATUS_TABS = ["all", "open", "in_progress", "fulfilled", "rejected", "closed"] as const;
+const CATEGORIES = ["equipment", "transport", "supplies", "maintenance", "office", "other"] as const;
+const URGENCIES = ["normal", "high", "critical"] as const;
+
+const FIELD = "w-full px-3 py-2 text-sm rounded-lg border border-(--border) bg-(--bg) text-(--text) focus:outline-none focus:border-(--accent)";
 
 export default function TicketList({ mode }: Props) {
   const tr = useT();
@@ -57,6 +67,8 @@ export default function TicketList({ mode }: Props) {
   }, []);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [responding, setResponding] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState<Ticket | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,6 +95,23 @@ export default function TicketList({ mode }: Props) {
       } else {
         await load();
         setResponding(null);
+        setEditing(null);
+      }
+    } finally { setBusyId(null); }
+  }
+
+  async function archive() {
+    if (!archiving) return;
+    const id = archiving._id;
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/logistics/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error ?? tr("Failed"));
+      } else {
+        setArchiving(null);
+        await load();
       }
     } finally { setBusyId(null); }
   }
@@ -124,6 +153,8 @@ export default function TicketList({ mode }: Props) {
             const st = STATUS_STYLE[t.status];
             const us = URGENCY_STYLE[t.urgency];
             const isResponding = responding === t._id;
+            const isEditing = editing === t._id;
+            const busy = busyId === t._id;
             return (
               <article key={t._id} className="rounded-2xl border border-(--border) bg-(--surface) p-5">
                 <header className="flex items-start justify-between gap-3 mb-2">
@@ -156,7 +187,41 @@ export default function TicketList({ mode }: Props) {
                   </span>
                 </header>
 
-                <p className="text-sm text-(--text) whitespace-pre-wrap mb-3">{t.description}</p>
+                {isEditing ? (
+                  <form onSubmit={(e) => {
+                    e.preventDefault();
+                    const fd = new FormData(e.currentTarget);
+                    patch(t._id, {
+                      title: String(fd.get("title") ?? ""),
+                      description: String(fd.get("description") ?? ""),
+                      category: String(fd.get("category") ?? t.category),
+                      urgency: String(fd.get("urgency") ?? t.urgency),
+                      beneficiary: String(fd.get("beneficiary") ?? ""),
+                      district: String(fd.get("district") ?? ""),
+                      location: String(fd.get("location") ?? ""),
+                    });
+                  }} className="space-y-2 mb-3">
+                    <input name="title" required maxLength={200} defaultValue={t.title} className={FIELD} placeholder={tr("Title")} />
+                    <textarea name="description" required rows={3} defaultValue={t.description} className={`${FIELD} resize-none`} placeholder={tr("Description")} />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <select name="category" defaultValue={t.category} className={FIELD}>
+                        {CATEGORIES.map((c) => <option key={c} value={c} className="capitalize">{c}</option>)}
+                      </select>
+                      <select name="urgency" defaultValue={t.urgency} className={FIELD}>
+                        {URGENCIES.map((u) => <option key={u} value={u}>{u}</option>)}
+                      </select>
+                      <input name="beneficiary" defaultValue={t.beneficiary ?? ""} className={FIELD} placeholder={tr("For whom")} />
+                      <input name="district" defaultValue={t.district ?? ""} className={FIELD} placeholder={tr("District")} />
+                    </div>
+                    <input name="location" defaultValue={t.location ?? ""} className={FIELD} placeholder={tr("Location")} />
+                    <div className="flex gap-2 justify-end">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)} disabled={busy}>{tr("Cancel")}</Button>
+                      <Button type="submit" size="sm" loading={busy}>{tr("Save changes")}</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="text-sm text-(--text) whitespace-pre-wrap mb-3">{t.description}</p>
+                )}
 
                 {t.response && (
                   <div className="rounded-lg border-l-4 px-3 py-2 mb-3"
@@ -200,10 +265,10 @@ export default function TicketList({ mode }: Props) {
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-(--border) text-(--text)">
                           {tr("Cancel")}
                         </button>
-                        <button type="submit" disabled={busyId === t._id}
+                        <button type="submit" disabled={busy}
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg text-(--accent-contrast) disabled:opacity-60"
                           style={{ background: "var(--accent)" }}>
-                          {busyId === t._id ? tr("Saving…") : tr("Save")}
+                          {busy ? tr("Saving…") : tr("Save")}
                         </button>
                       </div>
                     </form>
@@ -215,32 +280,66 @@ export default function TicketList({ mode }: Props) {
                         {tr("Respond / change status")}
                       </button>
                       {t.status === "open" && (
-                        <button onClick={() => patch(t._id, { status: "in_progress" })} disabled={busyId === t._id}
+                        <button onClick={() => patch(t._id, { status: "in_progress" })} disabled={busy}
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-(--border) text-(--text) disabled:opacity-50">
                           {tr("Mark in-progress")}
                         </button>
                       )}
                       {t.status !== "fulfilled" && (
-                        <button onClick={() => patch(t._id, { status: "fulfilled" })} disabled={busyId === t._id}
+                        <button onClick={() => patch(t._id, { status: "fulfilled" })} disabled={busy}
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg text-white disabled:opacity-50"
                           style={{ background: "var(--success, #16a34a)" }}>
                           {tr("Mark fulfilled")}
                         </button>
                       )}
                       {t.status !== "closed" && (
-                        <button onClick={() => patch(t._id, { status: "closed" })} disabled={busyId === t._id}
+                        <button onClick={() => patch(t._id, { status: "closed" })} disabled={busy}
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-(--border) text-(--muted) disabled:opacity-50">
                           {tr("Close")}
                         </button>
                       )}
+                      {t.canDelete && (
+                        <Button variant="dangerSoft" size="sm" onClick={() => setArchiving(t)} disabled={busy} className="ml-auto">
+                          {tr("Archive")}
+                        </Button>
+                      )}
                     </div>
                   )
+                )}
+
+                {mode === "mine" && !isEditing && (t.canEdit || t.canDelete) && (
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-(--border)">
+                    {t.canEdit && (
+                      <Button variant="outline" size="sm" onClick={() => setEditing(t._id)} disabled={busy}>
+                        {tr("Edit request")}
+                      </Button>
+                    )}
+                    {t.canDelete && (
+                      <Button variant="dangerSoft" size="sm" onClick={() => setArchiving(t)} disabled={busy}>
+                        {tr("Archive")}
+                      </Button>
+                    )}
+                    {t.status !== "open" && t.canEdit === false && (
+                      <span className="self-center text-[12px] text-(--muted)">{tr("Being handled — no longer editable.")}</span>
+                    )}
+                  </div>
                 )}
               </article>
             );
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={archiving !== null}
+        onCancel={() => setArchiving(null)}
+        onConfirm={archive}
+        busy={archiving !== null && busyId === archiving._id}
+        danger
+        title={tr("Archive this request?")}
+        description={archiving ? `${archiving.title} — ${tr("It will disappear from every list. A director or superadmin can restore it from the audit log.")}` : undefined}
+        confirmLabel={tr("Archive")}
+      />
     </div>
   );
 }

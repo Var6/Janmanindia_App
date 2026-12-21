@@ -119,6 +119,7 @@ export default async function TrainingPage() {
 
       <OfflineSessions
         currentUserId={session.id}
+        currentRole={session.role}
         canCreate={["socialworker", "hr", "director", "superadmin"].includes(session.role)}
       />
 

@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import AanganChild from "@/models/AanganChild";
 import AanganVisit from "@/models/AanganVisit";
+import { recordAudit } from "@/lib/audit";
 
 const ALLOWED = ["socialworker", "director", "superadmin"];
 const CONCERNS = ["low", "medium", "high", "critical"];
@@ -34,6 +35,15 @@ export async function POST(req: NextRequest) {
     });
     // Keep the registry row in sync with the latest visit.
     await AanganChild.updateOne({ _id: childId }, { $set: { lastVisitDate: date, concern } });
+
+    const child = await AanganChild.findById(childId).select("name").lean();
+    const when = date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+    await recordAudit({
+      actor: session, entityType: "aangan", entityId: String(visit._id),
+      entityLabel: `Home visit · ${child?.name ?? "child"} · ${when}`, action: "create",
+      summary: `Logged a home visit${child?.name ? ` to ${child.name}` : ""} (concern: ${concern})`,
+      meta: { kind: "visit", child: childId, concern },
+    });
 
     return NextResponse.json({ ok: true, id: String(visit._id) }, { status: 201 });
   } catch (err) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import { ConfirmDialog } from "@/components/ui/Dialog";
 import { localInputToISO } from "@/lib/datetime";
 
 type Session = {
@@ -26,15 +27,19 @@ type Session = {
 
 interface Props {
   currentUserId: string;
+  /** Lets a director / superadmin archive any session; the conductor can always archive their own. */
+  currentRole?: string;
   canCreate: boolean;
 }
 
-export default function OfflineSessions({ currentUserId, canCreate }: Props) {
+export default function OfflineSessions({ currentUserId, currentRole, canCreate }: Props) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [archiving, setArchiving] = useState<Session | null>(null);
+  const isPrivileged = currentRole === "director" || currentRole === "superadmin";
 
   async function load() {
     try {
@@ -88,6 +93,20 @@ export default function OfflineSessions({ currentUserId, canCreate }: Props) {
         body: JSON.stringify({ action: enrolled ? "unenroll" : "enroll" }),
       });
       if (res.ok) load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function archiveSession() {
+    if (!archiving) return;
+    setBusy(true); setError("");
+    try {
+      const res = await fetch(`/api/training-sessions/${archiving._id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.error ?? "Archive failed"); return; }
+      setArchiving(null);
+      load();
     } finally {
       setBusy(false);
     }
@@ -172,6 +191,7 @@ export default function OfflineSessions({ currentUserId, canCreate }: Props) {
             const enrolled = s.enrollments.some(e => (typeof e.user === "string" ? e.user : e.user?._id) === currentUserId);
             const seatsLeft = s.capacity - s.enrollments.length;
             const startDate = new Date(s.date);
+            const canArchive = isPrivileged || s.conductedBy?._id === currentUserId;
             return (
               <div key={s._id} className="rounded-2xl border p-5 space-y-3"
                 style={{ background: "var(--surface)", borderColor: enrolled ? "var(--accent)" : "var(--border)", boxShadow: "var(--shadow-sm)" }}>
@@ -221,11 +241,31 @@ export default function OfflineSessions({ currentUserId, canCreate }: Props) {
                   }}>
                   {enrolled ? "✓ Enrolled — Tap to leave" : seatsLeft === 0 ? "Session full" : `Enroll Free · Save my seat`}
                 </button>
+                {canArchive && (
+                  <button type="button" onClick={() => setArchiving(s)} disabled={busy}
+                    className="w-full py-2 rounded-xl text-xs font-semibold disabled:opacity-50"
+                    style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
+                    Archive session
+                  </button>
+                )}
               </div>
             );
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={archiving !== null}
+        onCancel={() => setArchiving(null)}
+        onConfirm={archiveSession}
+        busy={busy}
+        danger
+        title="Archive this session?"
+        description={archiving
+          ? `${archiving.title} — it will leave the schedule and the calendar invite is removed. ${archiving.enrollments.length} enrolled so far. A director or superadmin can restore it from the audit log.`
+          : undefined}
+        confirmLabel="Archive"
+      />
     </section>
   );
 }

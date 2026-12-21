@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type TrainingSessionStatus = "scheduled" | "ongoing" | "completed" | "cancelled";
 
@@ -66,6 +67,8 @@ const trainingSessionSchema = new Schema<ITrainingSession>(
 );
 
 trainingSessionSchema.index({ date: 1, status: 1 });
+
+trainingSessionSchema.plugin(softDelete);
 
 const TrainingSession: Model<ITrainingSession> =
   (mongoose.models.TrainingSession as Model<ITrainingSession>) ||

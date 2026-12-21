@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/Field";
 import Tabs from "@/components/ui/Tabs";
 import { SkeletonTable } from "@/components/ui/Skeleton";
 import { useT } from "@/components/i18n/LanguageProvider";
-import { ACTION_TONE, AUDIT_ACTIONS, ENTITY_TYPES, type EntityType } from "@/lib/audit-types";
+import { ACTION_TONE, AUDIT_ACTIONS, ENTITY_TYPES, entityHref, type EntityType } from "@/lib/audit-types";
 import { ROLE_LABELS } from "@/lib/roles";
 import { AuditEntryBody, fmtWhen, type AuditEntry } from "./EntityHistory";
 
@@ -26,20 +26,9 @@ interface ArchivedRow {
 
 const PAGE_SIZE = 50;
 
-/** Where a record of a given type opens in the app (best effort). */
-function hrefFor(e: AuditEntry): string | undefined {
-  switch (e.entityType) {
-    case "case": return `/director/cases/${e.entityId}`;
-    case "project": return "/director/projects";
-    case "activity": return "/activities";
-    case "resource": return "/schemes";
-    case "grievance": return "/director/grievances";
-    case "ticket": return "/logistics";
-    case "expense": case "expenseClaim": return "/expenditure";
-    case "appointment": return "/appointments";
-    case "user": return "/director/users";
-    default: return undefined;
-  }
+interface Props {
+  /** Role of the person reading the log — decides where record links point. */
+  role: string;
 }
 
 /**
@@ -49,7 +38,7 @@ function hrefFor(e: AuditEntry): string | undefined {
  *    as CSV with the same filters.
  *  - Archived: records that were archived and can be restored from here.
  */
-export default function AuditLogClient() {
+export default function AuditLogClient({ role }: Props) {
   const t = useT();
   const [tab, setTab] = useState<Tab>("changes");
 
@@ -95,6 +84,8 @@ export default function AuditLogClient() {
 
   // ── Archived tab state ─────────────────────────────────────────────────────
   const [archived, setArchived] = useState<ArchivedRow[] | null>(null);
+  // Archivable types come from the server registry so new types need no client change.
+  const [archTypes, setArchTypes] = useState<EntityType[]>([]);
   const [archType, setArchType] = useState("");
   const [restoring, setRestoring] = useState<ArchivedRow | null>(null);
   const [busy, setBusy] = useState(false);
@@ -103,8 +94,8 @@ export default function AuditLogClient() {
   const loadArchived = useCallback(() => {
     setArchived(null); setArchError("");
     fetch(`/api/audit/archived${archType ? `?type=${archType}` : ""}`)
-      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Failed"); return d.rows as ArchivedRow[]; })
-      .then(setArchived)
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Failed"); return d as { rows: ArchivedRow[]; types?: EntityType[] }; })
+      .then((d) => { setArchived(d.rows); if (d.types) setArchTypes(d.types); })
       .catch((e: Error) => { setArchError(e.message); setArchived([]); });
   }, [archType]);
   useEffect(() => { if (tab === "archived") loadArchived(); }, [tab, loadArchived]);
@@ -161,7 +152,7 @@ export default function AuditLogClient() {
             <DataList<AuditEntry>
               rows={data?.entries ?? []}
               rowKey={(e) => e._id}
-              rowHref={(e) => hrefFor(e)}
+              rowHref={(e) => entityHref(e.entityType, e.entityId, role)}
               rowAccent={(e) => `var(--${ACTION_TONE[e.action] ?? "muted-2"})`}
               className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}
               empty={<EmptyState icon={<History size={20} aria-hidden />} title={t("Nothing logged yet")}
@@ -221,14 +212,14 @@ export default function AuditLogClient() {
         <>
           <FilterBar summary={archived ? `${archived.length} ${t("archived records")}` : undefined} activeCount={archType ? 1 : 0} onClear={() => setArchType("")}>
             <FilterSelect label={t("Type")} value={archType} onChange={setArchType}
-              options={(["case", "project", "activity", "resource"] as EntityType[]).map((v) => ({ value: v, label: t(ENTITY_TYPES[v]) }))} allLabel={t("All types")} />
+              options={archTypes.map((v) => ({ value: v, label: t(ENTITY_TYPES[v] ?? v) }))} allLabel={t("All types")} />
           </FilterBar>
           {archError && <p className="text-sm" style={{ color: "var(--error-text)" }}>{archError}</p>}
           {archived === null ? <SkeletonTable rows={5} columns={4} /> : (
             <DataList<ArchivedRow>
               rows={archived}
               rowKey={(r) => `${r.type}:${r.id}`}
-              empty={<EmptyState icon={<ArchiveRestore size={20} aria-hidden />} title={t("Nothing archived")} description={t("Archived cases, projects, activities and schemes appear here and can be restored.")} />}
+              empty={<EmptyState icon={<ArchiveRestore size={20} aria-hidden />} title={t("Nothing archived")} description={t("Archived records appear here and can be restored to exactly where they were.")} />}
               columns={[
                 { key: "type", header: t("Type"), className: "w-40", cell: (r) => <Badge tone="neutral">{t(ENTITY_TYPES[r.type])}</Badge> },
                 { key: "label", header: t("Record"), cell: (r) => <p className="text-sm font-semibold text-(--text)">{r.label}</p> },

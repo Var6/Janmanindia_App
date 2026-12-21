@@ -3,8 +3,11 @@ import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import CarePlan from "@/models/CarePlan";
 import mongoose from "mongoose";
+import { describeChanges, diffChanges, recordAudit } from "@/lib/audit";
 
 const SW_ROLES = ["socialworker", "director", "superadmin"];
+/** Logged fields — confidential notes are never written to the audit log. */
+const PLAN_FIELDS = ["status", "summary", "priority", "referredTo"] as const;
 
 export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -19,6 +22,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
     await connectDB();
     const plan = await CarePlan.findById(id);
     if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const before = plan.toObject();
 
     const body = await request.json();
     const { status, addSession, addGoal, completeGoal, summary, priority, referredTo, confidentialNotes } = body as {
@@ -66,6 +70,28 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
     }
 
     await plan.save();
+
+    const changes = diffChanges(before, plan.toObject(), PLAN_FIELDS);
+    const notes: string[] = [];
+    if (changes.length) notes.push(describeChanges(changes));
+    if (addSession?.notes && addSession.type) notes.push(`Logged a ${addSession.type.replace("_", " ")} session`);
+    if (addGoal?.description) notes.push("Added a goal");
+    if (completeGoal) notes.push("Completed a goal");
+    if (typeof confidentialNotes === "string" && (confidentialNotes.trim() || undefined) !== before.confidentialNotes) {
+      notes.push("Updated confidential notes");
+    }
+    if (notes.length) {
+      await recordAudit({
+        actor: session,
+        entityType: "carePlan",
+        entityId: String(plan._id),
+        entityLabel: plan.title,
+        action: "update",
+        summary: notes.join("; "),
+        changes,
+      });
+    }
+
     const populated = await CarePlan.findById(plan._id)
       .populate("community", "name email")
       .populate("createdBy", "name")

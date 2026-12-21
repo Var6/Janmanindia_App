@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongoose";
 import { requireRole } from "@/lib/auth";
 import User, { type Role } from "@/models/User";
+import { recordAudit } from "@/lib/audit";
 
 const ASSIGNABLE_ROLES: Role[] = [
   "community",
@@ -20,7 +21,7 @@ const ASSIGNABLE_ROLES: Role[] = [
  *  the users page without JS. */
 export async function POST(req: NextRequest) {
   try {
-    await requireRole("director", "superadmin");
+    const session = await requireRole("director", "superadmin");
     await connectDB();
 
     let id: string | null = null;
@@ -71,8 +72,28 @@ export async function POST(req: NextRequest) {
       update.roles = Array.from(new Set(rolesInput));
     }
 
+    const before = await User.findById(id).select("name role roles").lean();
+    if (!before) return NextResponse.json({ error: "User not found" }, { status: 404 });
     const user = await User.findByIdAndUpdate(id, { $set: update }, { new: true });
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const changes = [
+      ...(role && role !== before.role ? [{ field: "role", from: before.role, to: role }] : []),
+      ...(rolesInput && JSON.stringify([...(before.roles ?? [])].sort()) !== JSON.stringify([...update.roles as string[]].sort())
+        ? [{ field: "roles", from: before.roles ?? [], to: update.roles }] : []),
+    ];
+    if (changes.length) {
+      await recordAudit({
+        actor: session,
+        entityType: "user",
+        entityId: id,
+        entityLabel: [before.name, `(${user.role})`].join(" "),
+        action: "update",
+        summary: role && role !== before.role
+          ? `Changed ${before.name}'s role: ${before.role} → ${role}`
+          : `Updated ${before.name}'s extra roles`,
+        changes,
+      });
+    }
 
     if (req.headers.get("accept")?.includes("application/json")) {
       return NextResponse.json({ ok: true, role: user.role });

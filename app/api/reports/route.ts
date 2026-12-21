@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import Report from "@/models/Report";
+import { recordAudit } from "@/lib/audit";
 import { lookupTemplate, validateAgainstTemplate, REPORT_TEMPLATES } from "@/lib/report-templates";
 
 const PRIVILEGED = ["director", "superadmin", "administrator"];
@@ -82,6 +83,15 @@ export async function POST(request: NextRequest) {
       submittedBy:   session.id,
       submittedRole: session.role,
       summary,
+    });
+    await recordAudit({
+      actor: session,
+      entityType: "report",
+      entityId: report._id,
+      entityLabel: [tpl.name, typeof summary.title === "string" ? summary.title : "", typeof summary.district === "string" ? summary.district : ""]
+        .filter(Boolean).join(" · "),
+      action: "create",
+      meta: { template: tpl.id },
     });
 
     return NextResponse.json({ report }, { status: 201 });

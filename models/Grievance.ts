@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { softDelete } from "@/lib/soft-delete";
 
 export type GrievanceStatus = "open" | "in_review" | "responded" | "closed";
 export type GrievanceCategory =
@@ -52,6 +53,8 @@ const grievanceSchema = new Schema<IGrievance>(
 );
 
 grievanceSchema.index({ status: 1, createdAt: -1 });
+
+grievanceSchema.plugin(softDelete);
 
 const Grievance: Model<IGrievance> =
   (mongoose.models.Grievance as Model<IGrievance>) ||

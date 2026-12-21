@@ -3,6 +3,8 @@ import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import MonthlyReport from "@/models/MonthlyReport";
 import mongoose from "mongoose";
+import { archiveDoc, canManage, diffChanges, recordAudit } from "@/lib/audit";
+import { diffBlob, monthlyReportLabel } from "../_lib/audit";
 
 const VIEWER_ROLES = ["director", "superadmin", "hr", "administrator"];
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -34,6 +36,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   }
 }
 
+/** PUT — the author, a director or the superadmin may edit; every edit is logged. */
 export async function PUT(request: NextRequest, { params }: Params) {
   try {
     const session = await requireSession();
@@ -44,10 +47,10 @@ export async function PUT(request: NextRequest, { params }: Params) {
     await connectDB();
     const report = await MonthlyReport.findById(id);
     if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    // Only the author may edit their report.
-    if (String(report.submittedBy) !== session.id) {
+    if (!canManage(session, report, "submittedBy")) {
       return NextResponse.json({ error: "You can only edit your own report." }, { status: 403 });
     }
+    const before = report.toObject();
 
     const body = await request.json();
     const { month, submissionDate, header, sections } = body as {
@@ -62,8 +65,11 @@ export async function PUT(request: NextRequest, { params }: Params) {
         return NextResponse.json({ error: "A valid month (YYYY-MM) is required." }, { status: 400 });
       }
       if (month !== report.month) {
-        const clash = await MonthlyReport.findOne({ submittedBy: session.id, month, _id: { $ne: id } }).select("_id").lean();
-        if (clash) return NextResponse.json({ error: "You already have a report for that month." }, { status: 409 });
+        const clash = await MonthlyReport.findOne({ submittedBy: report.submittedBy, month, _id: { $ne: id } })
+          .setOptions({ withDeleted: true })
+          .select("_id")
+          .lean();
+        if (clash) return NextResponse.json({ error: "A report for that month already exists (it may be archived)." }, { status: 409 });
         report.month = month;
       }
     }
@@ -72,6 +78,20 @@ export async function PUT(request: NextRequest, { params }: Params) {
     if (sections && typeof sections === "object") { report.sections = sections; report.markModified("sections"); }
 
     await report.save();
+
+    const changes = [
+      ...diffChanges(before, { month, submissionDate }, ["month", "submissionDate"]),
+      ...(header ? diffBlob("header", before.header, header) : []),
+      ...(sections ? diffBlob("sections", before.sections, sections) : []),
+    ];
+    await recordAudit({
+      actor: session,
+      entityType: "monthlyReport",
+      entityId: report._id,
+      entityLabel: monthlyReportLabel(report),
+      action: "update",
+      changes,
+    });
     return NextResponse.json({ report });
   } catch (e) {
     if (e instanceof Response) return e;
@@ -80,6 +100,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
   }
 }
 
+/** DELETE — archives (restorable from the Audit log); author, director or superadmin. */
 export async function DELETE(_request: NextRequest, { params }: Params) {
   try {
     const session = await requireSession();
@@ -88,13 +109,20 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Invalid id" }, { status: 400 });
     }
     await connectDB();
-    const report = await MonthlyReport.findById(id).select("submittedBy");
+    const report = await MonthlyReport.findById(id).select("submittedBy submitterName submitterRole month");
     if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    if (String(report.submittedBy) !== session.id && session.role !== "superadmin") {
+    if (!canManage(session, report, "submittedBy")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    await MonthlyReport.deleteOne({ _id: id });
-    return NextResponse.json({ success: true });
+    await archiveDoc(MonthlyReport, id, session);
+    await recordAudit({
+      actor: session,
+      entityType: "monthlyReport",
+      entityId: report._id,
+      entityLabel: monthlyReportLabel(report),
+      action: "delete",
+    });
+    return NextResponse.json({ success: true, archived: true });
   } catch (e) {
     if (e instanceof Response) return e;
     console.error("DELETE /api/monthly-reports/[id]", e);

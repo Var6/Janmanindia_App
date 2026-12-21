@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongoose";
 import { getSessionFromCookies } from "@/lib/auth";
 import EodReport from "@/models/EodReport";
+import { recordAudit } from "@/lib/audit";
+import { eodLabel } from "./_lib/audit";
 
 export async function GET() {
   const session = await getSessionFromCookies();
@@ -45,6 +47,13 @@ export async function POST(request: NextRequest) {
         receiptUrl: ex.receiptUrl ?? undefined,
       })),
       invoiceStatus: "pending",
+    });
+    await recordAudit({
+      actor: session,
+      entityType: "eodReport",
+      entityId: report._id,
+      entityLabel: eodLabel(report, session.name),
+      action: "create",
     });
 
     return NextResponse.json({ report }, { status: 201 });

@@ -41,6 +41,36 @@ export const ARCHIVABLE: Partial<Record<EntityType, RegistryEntry>> = {
     label: (d) => s(d.title),
     href: (d) => (d.kind === "livelihood" ? "/livelihood" : "/schemes"),
   },
+  grievance: {
+    load: async () => (await import("@/models/Grievance")).default as unknown as AnyModel,
+    label: (d) => `${d.anonymous ? "Anonymous grievance" : "Grievance"} · ${s(d.subject)}`,
+    href: () => "/director/grievances",
+  },
+  ticket: {
+    load: async () => (await import("@/models/LogisticsTicket")).default as unknown as AnyModel,
+    label: (d) => [s(d.category).replace(/^\w/, (c) => c.toUpperCase()), s(d.title)].filter(Boolean).join(" · "),
+    href: () => "/logistics",
+  },
+  trainingSession: {
+    load: async () => (await import("@/models/TrainingSession")).default as unknown as AnyModel,
+    label: (d) => s(d.title),
+    href: () => "/training",
+  },
+  trainingMaterial: {
+    load: async () => (await import("@/models/TrainingMaterial")).default as unknown as AnyModel,
+    label: (d) => s(d.title),
+    href: () => "/training",
+  },
+  monthlyReport: {
+    load: async () => (await import("@/models/MonthlyReport")).default as unknown as AnyModel,
+    label: (d) => ["Monthly report", s(d.month), s(d.submitterName)].filter(Boolean).join(" · "),
+    href: () => "/reports",
+  },
+  asset: {
+    load: async () => (await import("@/models/Asset")).default as unknown as AnyModel,
+    label: (d) => [s(d.type).replace(/^\w/, (c) => c.toUpperCase()), s(d.name), s(d.identifier)].filter(Boolean).join(" · "),
+    href: () => "/hr/offboarding",
+  },
 };
 
 export function isArchivable(type: string): type is EntityType {

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { requireRole } from "@/lib/auth";
 import TrainingMaterial from "@/models/TrainingMaterial";
+import { diffChanges, recordAudit } from "@/lib/audit";
 
 /** POST /api/training/[id]/review — HR/director/superadmin approve or reject. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -22,6 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     await connectDB();
     const material = await TrainingMaterial.findById(id);
     if (!material) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const before = material.toObject();
 
     if (action === "approve") {
       material.status = "approved";
@@ -34,6 +36,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     await material.save();
+
+    await recordAudit({
+      actor: session,
+      entityType: "trainingMaterial",
+      entityId: String(material._id),
+      entityLabel: material.title,
+      action: "update",
+      summary: action === "approve"
+        ? `Approved ${material.title}`
+        : `Rejected ${material.title}: ${material.rejectionReason}`,
+      changes: diffChanges(before, material.toObject(), ["status", "rejectionReason"]),
+    });
+
     return NextResponse.json({ material });
   } catch (err) {
     if (err instanceof Response) return err;

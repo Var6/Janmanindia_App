@@ -3,6 +3,8 @@ import { connectDB } from "@/lib/mongoose";
 import { requireSession } from "@/lib/auth";
 import ExpenseClaim from "@/models/ExpenseClaim";
 import mongoose from "mongoose";
+import { recordAudit } from "@/lib/audit";
+import { claimLabel } from "../_lib/audit";
 
 const PAYER_ROLES = ["finance", "director", "superadmin"];
 
@@ -32,6 +34,7 @@ export async function PATCH(
 
     const claim = await ExpenseClaim.findById(id);
     if (!claim) return NextResponse.json({ error: "Claim not found" }, { status: 404 });
+    const fromStatus = claim.status;
 
     const isChosenApprover =
       claim.approver && String(claim.approver) === session.id;
@@ -75,6 +78,18 @@ export async function PATCH(
     }
 
     await claim.save();
+    await recordAudit({
+      actor: session,
+      entityType: "expenseClaim",
+      entityId: claim._id,
+      entityLabel: claimLabel(claim),
+      action: "update",
+      summary: action === "approve" ? "Approved the claim"
+        : action === "mark_paid" ? `Marked paid · ₹${claim.totalAmount.toLocaleString("en-IN")}`
+        : `Rejected the claim${notes?.trim() ? `: ${notes.trim()}` : ""}`,
+      changes: [{ field: "status", from: fromStatus, to: claim.status }],
+      meta: notes?.trim() ? { notes: notes.trim() } : undefined,
+    });
     return NextResponse.json({ claim });
   } catch (e) {
     if (e instanceof Response) return e;

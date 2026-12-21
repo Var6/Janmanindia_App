@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth";
 import User from "@/models/User";
 import Case from "@/models/Case";
 import CarePlan from "@/models/CarePlan";
+import { recordAudit } from "@/lib/audit";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -96,9 +97,20 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "You can't delete your own account." }, { status: 400 });
     }
     await connectDB();
-    const user = await User.findById(id).select("name");
+    const user = await User.findById(id).select("name email role employeeId");
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    // Accounts are removed for good (deactivation via /api/users/toggle is the
+    // reversible path); the log keeps who was removed and by whom.
     await User.deleteOne({ _id: id });
+    await recordAudit({
+      actor: session,
+      entityType: "user",
+      entityId: id,
+      entityLabel: [user.name, user.role ? `(${user.role})` : ""].filter(Boolean).join(" "),
+      action: "purge",
+      summary: `Deleted the account of ${user.name}${user.email ? ` <${user.email}>` : ""}`,
+      meta: { employeeId: user.employeeId ?? undefined },
+    });
     return NextResponse.json({ ok: true, deleted: user.name });
   } catch (err) {
     if (err instanceof Response) return err;
