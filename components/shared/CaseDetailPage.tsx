@@ -2762,7 +2762,9 @@ export default function CaseDetailPage({ caseId, canEdit: canEditProp, canManage
       </nav>
 
       {/* Main column + right rail (case discussion from chat). */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+      {/* Rail beside the main column only from 1400px: with the 254px sidebar and a 320px
+          rail, narrower viewports (1280/1366) left the title, party cards and tab strip squeezed. */}
+      <div className="grid grid-cols-1 min-[1400px]:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
         <div className="space-y-5 min-w-0">
 
           {/* Header */}

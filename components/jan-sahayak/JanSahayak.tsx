@@ -1,6 +1,6 @@
 // @ts-nocheck
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { claudeCall, lsGet, lsSet } from "@/lib/ai-client";
 import { useT } from "@/components/i18n/LanguageProvider";
 
@@ -13,6 +13,13 @@ import { useT } from "@/components/i18n/LanguageProvider";
 const W = { bg: "var(--bg)", accent: "var(--accent)", accentSoft: "var(--accent-subtle)", green: "var(--success)", blue: "var(--info)", purple: "var(--accent-3)", text: "var(--text)", dim: "var(--muted)", border: "var(--border)", muted: "var(--muted-2)", surface: "var(--surface)", onAccent: "var(--accent-contrast)" };
 const BD = ["Araria","Arwal","Aurangabad","Banka","Begusarai","Bhagalpur","Bhojpur","Buxar","Darbhanga","East Champaran","Gaya","Gopalganj","Jamui","Jehanabad","Kaimur","Katihar","Khagaria","Kishanganj","Lakhisarai","Madhepura","Madhubani","Munger","Muzaffarpur","Nalanda","Nawada","Patna","Purnia","Rohtas","Saharsa","Samastipur","Saran","Sheikhpura","Sheohar","Sitamarhi","Siwan","Supaul","Vaishali","West Champaran"];
 const FELLOWS = [{ name: "Nawaz Hassan", dist: "Araria" }, { name: "Tausif Raza", dist: "Katihar" }, { name: "Mithlesh Kumar", dist: "Bhagalpur" }, { name: "Pintu Kumar Mehta", dist: "Kishanganj" }, { name: "Nagmani", dist: "Purnia" }, { name: "Sachina", dist: "Patna" }];
+let _refCode = null;
+const getRefCode = () => (_refCode ??= "JNY-" + Math.random().toString(36).slice(2, 7).toUpperCase());
+const subscribeNever = () => () => {};
+// Stateless form helpers — module scope so React does not see a new component type each render.
+function Btn({ children, onClick, disabled, col }) { const bg = col === "green" ? W.green : col === "purple" ? W.purple : col === "blue" ? W.blue : W.accent; return <button onClick={onClick} disabled={disabled} style={{ width: "100%", padding: "14px", borderRadius: 12, border: "none", background: disabled ? "var(--bg-secondary)" : bg, color: disabled ? W.muted : W.onAccent, fontSize: 15, fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", marginTop: 10 }}>{children}</button>; }
+function Fi({ label, value, onChange, type, placeholder, rows }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}{rows ? <textarea value={value} onChange={onChange} rows={rows} placeholder={placeholder || ""} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, lineHeight: 1.6, boxSizing: "border-box", resize: "vertical" }} /> : <input type={type || "text"} value={value} onChange={onChange} placeholder={placeholder || ""} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, boxSizing: "border-box" }} />}</div>; }
+function Fs({ label, value, onChange, options }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}<select value={value} onChange={onChange} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, background: W.surface }}>{options.map(function (o) { const v = o.value !== undefined ? o.value : o; const l = o.label !== undefined ? o.label : o; return <option key={v} value={v}>{l}</option>; })}</select></div>; }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 const CENTRAL = [
@@ -104,7 +111,9 @@ export default function JanSahayakCitizen() {
   const [activeMod, setActiveMod] = useState(null);
   const [quizAns, setQuizAns] = useState(null);
   const [plvForm, setPlvForm] = useState({ name: "", phone: "", location: "", district: "Purnia", age: "", education: "", motivation: "", referredBy: "" });
-  const [refCode] = useState("JNY-" + Math.random().toString(36).slice(2, 7).toUpperCase());
+  // Client-only value: a random code in useState differed between server and client HTML
+  // and broke hydration for the whole page. The server renders a placeholder instead.
+  const refCode = useSyncExternalStore(subscribeNever, getRefCode, () => "JNY-·····");
   const [subs, setSubs] = useState([]);
   const [plvSubs, setPlvSubs] = useState([]);
   const [campStep, setCampStep] = useState(1);
@@ -117,9 +126,6 @@ export default function JanSahayakCitizen() {
   const hi = lang === "hi";
   function tx(e, h) { return hi ? h : e; }
 
-  function Btn({ children, onClick, disabled, col }) { const bg = col === "green" ? W.green : col === "purple" ? W.purple : col === "blue" ? W.blue : W.accent; return <button onClick={onClick} disabled={disabled} style={{ width: "100%", padding: "14px", borderRadius: 12, border: "none", background: disabled ? "var(--bg-secondary)" : bg, color: disabled ? W.muted : W.onAccent, fontSize: 15, fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", marginTop: 10 }}>{children}</button>; }
-  function Fi({ label, value, onChange, type, placeholder, rows }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}{rows ? <textarea value={value} onChange={onChange} rows={rows} placeholder={placeholder || ""} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, lineHeight: 1.6, boxSizing: "border-box", resize: "vertical" }} /> : <input type={type || "text"} value={value} onChange={onChange} placeholder={placeholder || ""} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, boxSizing: "border-box" }} />}</div>; }
-  function Fs({ label, value, onChange, options }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}<select value={value} onChange={onChange} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, background: W.surface }}>{options.map(function (o) { const v = o.value !== undefined ? o.value : o; const l = o.label !== undefined ? o.label : o; return <option key={v} value={v}>{l}</option>; })}</select></div>; }
   function Hdr(title, back) { return <div style={{ background: W.accent, padding: "13px 18px", display: "flex", alignItems: "center", gap: 10 }}>{back && <button onClick={back} style={{ background: "color-mix(in srgb, var(--accent-contrast) 20%, transparent)", border: "none", color: W.onAccent, borderRadius: 8, padding: "7px 11px", fontSize: 14, cursor: "pointer" }}>←</button>}<div style={{ flex: 1, fontSize: 15, fontWeight: 700, color: W.onAccent }}>{title}</div><button onClick={() => setLang(hi ? "en" : "hi")} style={{ background: "color-mix(in srgb, var(--accent-contrast) 20%, transparent)", border: "none", color: W.onAccent, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>{hi ? "EN" : "HI"}</button></div>; }
   const S = { maxWidth: 480, margin: "0 auto", padding: "14px 18px 80px", fontFamily: "inherit" };
 
