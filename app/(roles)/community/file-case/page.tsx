@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CheckCircle2, FilePlus2, Paperclip } from "lucide-react";
 import Field, { Input, Textarea, Select } from "@/components/ui/Field";
-import Spotlight from "@/components/ui/Spotlight";
+import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
+import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
 import VoiceRecorder from "@/components/shared/VoiceRecorder";
 import { CASE_TYPES, lookupCaseType } from "@/lib/case-types";
 import { CASE_ISSUES, JANMAN_DISTRICTS } from "@/lib/case-issues";
@@ -75,6 +79,7 @@ export default function FileCasePage() {
   /* Relevant documents */
   const [docs, setDocs] = useState<string[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
 
   /* Incident facts */
   const [facts, setFacts]                       = useState("");
@@ -116,9 +121,12 @@ export default function FileCasePage() {
   }, []);
 
   /* Reset victim/filer scoping when the radio changes so stale picks don't
-     leak into the next submission. */
-  useEffect(() => {
-    if (filingFor === "self") {
+     leak into the next submission. Done in the change handler (not an effect)
+     so the resets happen once, on the user's action. */
+  function changeFilingFor(next: FilingFor) {
+    setFilingFor(next);
+    setMemberResults([]);
+    if (next === "self") {
       setRelationship("self");
       setVictimName(me?.name ?? "");
       setVictimAddress("");
@@ -127,28 +135,25 @@ export default function FileCasePage() {
     } else {
       // Filer is filing on behalf of someone else — clear "self" defaults so
       // they have to enter the victim's actual name/address.
-      if (relationship === "self") setRelationship("");
+      setRelationship((r) => (r === "self" ? "" : r));
       setVictimName("");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filingFor]);
+  }
 
-  /* Mirror picked member into victim fields. The user can still edit them —
+  /* Mirror the picked member into the victim name. The user can still edit it —
      useful when the victim's name on record differs from what the filer wants
      to record (e.g. matronymic vs father's name). */
-  useEffect(() => {
-    if (pickedMember) {
-      setVictimName(prev => prev || pickedMember.name);
-    }
-  }, [pickedMember]);
+  function pickMember(u: CommunityMember) {
+    setPickedMember(u);
+    setMemberQuery("");
+    setMemberResults([]);
+    setVictimName((prev) => prev || u.name);
+  }
 
   /* Debounced existing-member search. Only enabled when filing for an
      existing member, which keeps the noisy effect off the self/new paths. */
   useEffect(() => {
-    if (filingFor !== "existing" || pickedMember || memberQuery.trim().length < 2) {
-      setMemberResults([]);
-      return;
-    }
+    if (filingFor !== "existing" || pickedMember || memberQuery.trim().length < 2) return;
     const t = setTimeout(async () => {
       setMemberSearching(true);
       try {
@@ -295,37 +300,30 @@ export default function FileCasePage() {
   if (success) {
     return (
       <div className="max-w-2xl mx-auto">
-        <div className="p-6 rounded-2xl text-center"
-          style={{ background: "var(--success-bg, #dcfce7)", border: "1px solid color-mix(in srgb, var(--success, #16a34a) 30%, transparent)" }}>
-          <p className="text-3xl mb-2">✅</p>
-          <p className="font-semibold" style={{ color: "var(--success-text, #15803d)" }}>{t("Case enquiry submitted!")}</p>
-          <p className="text-sm mt-1" style={{ color: "var(--success-text, #15803d)", opacity: 0.8 }}>
+        <Card padding="lg" className="text-center" style={{ borderColor: "color-mix(in srgb, var(--success) 35%, transparent)" }}>
+          <span className="mx-auto mb-3 w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "var(--success-bg)", color: "var(--success-text)" }}>
+            <CheckCircle2 size={28} aria-hidden />
+          </span>
+          <p className="font-semibold text-lg" style={{ color: "var(--success-text)" }}>{t("Case enquiry submitted!")}</p>
+          <p className="text-sm text-(--muted) mt-1">
             {t("A social worker will review and reach out within 48 hours. Redirecting to your case tracker…")}
           </p>
-        </div>
+        </Card>
       </div>
     );
   }
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <header className="relative overflow-hidden rounded-2xl border border-(--border) bg-(--surface) px-6 py-6">
-        <Spotlight color="var(--accent)" />
-        <div className="relative">
-          <p className="text-xs font-bold uppercase tracking-widest text-(--accent) mb-1">{t("Case Enquiry")}</p>
-          <h1 className="text-2xl font-bold text-(--text)">{t("File a New Case Enquiry")}</h1>
-          <p className="text-sm text-(--muted) mt-1.5 leading-relaxed">
-            {t("Capture the facts so a social worker can review and assign a lawyer within 48 hours. You can file for yourself or on behalf of someone else.")}
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        icon={<FilePlus2 size={24} />}
+        eyebrow={t("Case Enquiry")}
+        title={t("File a New Case Enquiry")}
+        subtitle={t("Capture the facts so a social worker can review and assign a lawyer within 48 hours. You can file for yourself or on behalf of someone else.")}
+      />
 
-      <form onSubmit={handleSubmit} className="bg-(--surface) rounded-2xl border border-(--border) p-6 space-y-6">
-        {error && (
-          <div className="p-3 rounded-lg text-sm" style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
-            {error}
-          </div>
-        )}
+      <form onSubmit={handleSubmit} className="bg-(--surface) rounded-[var(--radius-card)] border border-(--border) p-5 sm:p-6 space-y-6">
+        {error && <Alert tone="error">{error}</Alert>}
 
         {/* ─── Filing scope ───────────────────────────────────────────── */}
         <section className="space-y-3">
@@ -340,7 +338,7 @@ export default function FileCasePage() {
                 className="flex items-start gap-2.5 cursor-pointer rounded-xl border px-3 py-2.5 transition-colors"
                 style={{ borderColor: filingFor === opt.v ? "var(--accent)" : "var(--border)", background: "var(--bg)" }}>
                 <input type="radio" name="filingFor" checked={filingFor === opt.v}
-                  onChange={() => setFilingFor(opt.v)} className="mt-0.5 accent-(--accent) cursor-pointer" />
+                  onChange={() => changeFilingFor(opt.v)} className="mt-0.5 accent-(--accent) cursor-pointer" />
                 <span>
                   <p className="text-sm font-medium text-(--text)">{opt.label}</p>
                   <p className="text-[12px] text-(--muted) mt-0.5">{opt.hint}</p>
@@ -358,14 +356,14 @@ export default function FileCasePage() {
                     <p className="text-sm font-medium text-(--text)">{pickedMember.name}</p>
                     <p className="text-xs text-(--muted)">{pickedMember.email}{pickedMember.phone ? ` · ${pickedMember.phone}` : ""}</p>
                   </div>
-                  <button type="button" onClick={() => { setPickedMember(null); setMemberQuery(""); }}
-                    className="text-xs hover:underline" style={{ color: "var(--error)" }}>
+                  <Button type="button" variant="link" size="sm" onClick={() => { setPickedMember(null); setMemberQuery(""); setMemberResults([]); }}>
                     {t("Change")}
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="relative">
-                  <Input value={memberQuery} onChange={(e) => setMemberQuery(e.target.value)}
+                  <Input value={memberQuery}
+                    onChange={(e) => { const v = e.target.value; setMemberQuery(v); if (v.trim().length < 2) setMemberResults([]); }}
                     placeholder={t("Search by name or email…")} />
                   {memberSearching && (
                     <p className="text-[12px] text-(--muted) mt-1">{t("Searching…")}</p>
@@ -375,7 +373,7 @@ export default function FileCasePage() {
                       style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
                       {memberResults.map((u) => (
                         <button key={u._id} type="button"
-                          onClick={() => { setPickedMember(u); setMemberQuery(""); setMemberResults([]); }}
+                          onClick={() => pickMember(u)}
                           className="w-full text-left px-4 py-3 text-sm hover:bg-(--bg-secondary)"
                           style={{ borderBottom: "1px solid var(--border)" }}>
                           <p className="font-medium text-(--text)">{u.name}</p>
@@ -572,22 +570,21 @@ export default function FileCasePage() {
         {/* ─── Relevant documents ─────────────────────────────────────── */}
         <section className="space-y-2">
           <h2 className="text-sm font-bold uppercase tracking-wider text-(--muted)">{t("Relevant documents, if available")}</h2>
-          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer"
-            style={{ background: "var(--bg-secondary)", borderColor: "var(--border)", color: "var(--text)" }}>
-            <input type="file" accept="image/*,application/pdf" className="hidden" disabled={uploadingDoc}
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadDoc(f); e.target.value = ""; }} />
-            {uploadingDoc ? t("Uploading…") : t("📎 Attach a document (PDF / image)")}
-          </label>
+          <input ref={docInputRef} type="file" accept="image/*,application/pdf" className="hidden" disabled={uploadingDoc}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadDoc(f); e.target.value = ""; }} />
+          <Button type="button" variant="outline" size="sm" loading={uploadingDoc} leftIcon={<Paperclip size={14} aria-hidden />}
+            onClick={() => docInputRef.current?.click()}>
+            {uploadingDoc ? t("Uploading…") : t("Attach a document (PDF / image)")}
+          </Button>
           {docs.length > 0 && (
             <ul className="space-y-1">
               {docs.map((u, i) => (
                 <li key={u} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs"
                   style={{ background: "var(--success-bg)", color: "var(--success-text)" }}>
                   <span>✓ {t("Document")} {i + 1}</span>
-                  <button type="button" onClick={() => setDocs(prev => prev.filter(x => x !== u))}
-                    className="text-[12px] px-2 py-0.5 rounded" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setDocs(prev => prev.filter(x => x !== u))}>
                     {t("Remove")}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -608,32 +605,22 @@ export default function FileCasePage() {
                 <p className="text-sm font-semibold" style={{ color: "var(--success-text)" }}>{t("Voice recorded")} ({voiceDuration}s)</p>
                 <audio controls preload="metadata" src={voiceUrl} className="block w-full mt-1" />
               </div>
-              <button type="button" onClick={() => { setVoiceUrl(null); setVoiceDuration(0); }}
-                className="text-xs px-2 py-1 rounded-lg" style={{ background: "var(--bg-secondary)", color: "var(--muted)" }}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => { setVoiceUrl(null); setVoiceDuration(0); }}>
                 {t("Re-record")}
-              </button>
+              </Button>
             </div>
           ) : (
             <VoiceRecorder onUploaded={(url, dur) => { setVoiceUrl(url); setVoiceDuration(dur); }} />
           )}
         </section>
 
-        <div className="p-4 rounded-xl flex gap-3"
-          style={{ background: "var(--warning-bg, #fef3c7)", border: "1px solid color-mix(in srgb, var(--warning, #f59e0b) 30%, transparent)" }}>
-          <span className="text-lg shrink-0">📎</span>
-          <div className="text-xs leading-relaxed" style={{ color: "var(--warning-text, #92400e)" }}>
-            <p className="font-semibold">{t("About supporting documents")}</p>
-            <p className="mt-0.5 opacity-90">
-              {t("You don't need to upload anything now. After review, your social worker will tell you exactly which documents to send (FIR copy, photos, ID proof, etc.).")}
-            </p>
-          </div>
-        </div>
+        <Alert tone="warning" title={t("About supporting documents")}>
+          {t("You don't need to upload anything now. After review, your social worker will tell you exactly which documents to send (FIR copy, photos, ID proof, etc.).")}
+        </Alert>
 
-        <button type="submit" disabled={loading}
-          className="w-full py-3 rounded-xl text-sm font-bold text-(--accent-contrast) hover:brightness-110 transition disabled:opacity-60"
-          style={{ background: "var(--accent)", boxShadow: "0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent)" }}>
+        <Button type="submit" size="lg" full loading={loading}>
           {loading ? t("Filing your enquiry…") : t("Submit Enquiry")}
-        </button>
+        </Button>
 
         <p className="text-[12px] text-center text-(--muted)">
           {t("Your enquiry is private. Only your assigned social worker and lawyer can see it.")}

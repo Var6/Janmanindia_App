@@ -1,8 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Mic, Send } from "lucide-react";
 import VoiceRecorder from "@/components/shared/VoiceRecorder";
 import { SkeletonRow } from "@/components/ui/Skeleton";
+import Card from "@/components/ui/Card";
+import Button from "@/components/ui/Button";
+import Alert from "@/components/ui/Alert";
+import Field, { Textarea } from "@/components/ui/Field";
+import { Badge } from "@/components/ui/Badge";
+import EmptyState from "@/components/ui/EmptyState";
+import Section from "@/components/ui/Section";
+import PageHeader from "@/components/ui/PageHeader";
+import { toneFor } from "@/lib/status-tones";
 import { CommunityHelpTabs } from "@/components/community/SectionTabs";
 import { useT } from "@/components/i18n/LanguageProvider";
 
@@ -21,6 +31,13 @@ function fmt(sec?: number) {
   const m = Math.floor(sec / 60), s = sec % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
+
+/** Member-facing wording for the voice-message status (tones come from lib/status-tones). */
+const STATUS_LABEL: Record<string, string> = {
+  new:       "Sent — awaiting review",
+  heard:     "Heard by team",
+  responded: "Team responded",
+};
 
 export default function SpeakToUsPage() {
   const t = useT();
@@ -64,135 +81,93 @@ export default function SpeakToUsPage() {
     }
   }
 
-  const STATUS_LABEL: Record<string, { label: string; bg: string; color: string }> = {
-    new:       { label: t("Sent — awaiting review"), bg: "var(--warning-bg)",  color: "var(--warning-text)"  },
-    heard:     { label: t("Heard by team"),           bg: "var(--info-bg)",     color: "var(--info-text)"     },
-    responded: { label: t("Team responded"),          bg: "var(--success-bg)", color: "var(--success-text)"  },
-  };
-
   return (
-    <div className="space-y-8 max-w-2xl mx-auto">
+    <div className="space-y-6 max-w-2xl mx-auto">
       <CommunityHelpTabs />
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-(--text)">{t("Speak to Us")}</h1>
-        <p className="text-sm text-(--muted) mt-1">
-          {t("Can't type? No problem — record your voice and we'll listen. Our team will reach out to you. You don't need a verified account to send a message.")}
-        </p>
-      </div>
 
-      {/* Record & send form */}
-      <form onSubmit={handleSubmit}
-        className="rounded-2xl border p-6 space-y-5"
-        style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow-sm)" }}>
-        <h2 className="font-semibold text-(--text)">{t("Send a Voice Message")}</h2>
+      <PageHeader
+        icon={<Mic size={24} />}
+        title={t("Speak to Us")}
+        subtitle={t("Can't type? No problem — record your voice and we'll listen. Our team will reach out to you. You don't need a verified account to send a message.")}
+      />
 
-        {success && (
-          <div className="p-3 rounded-xl text-sm font-medium"
-            style={{ background: "var(--success-bg)", color: "var(--success-text)", border: "1px solid color-mix(in srgb,var(--success) 20%,transparent)" }}>
-            {success}
-          </div>
-        )}
-        {error && (
-          <div className="p-3 rounded-xl text-sm"
-            style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
-            {error}
-          </div>
-        )}
+      <Card padding="lg">
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <h2 className="font-semibold text-(--text)">{t("Send a Voice Message")}</h2>
 
-        {/* Recorder */}
-        {audioUrl ? (
-          <div className="rounded-xl border p-4 space-y-2"
-            style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-            <p className="text-sm font-medium text-(--text)">
-              {t("Recording ready")} {duration ? `· ${fmt(duration)}` : ""}
-            </p>
-            <audio controls src={audioUrl} className="w-full h-9" />
-            <button type="button" onClick={() => { setAudioUrl(""); setDuration(0); }}
-              className="text-xs hover:underline" style={{ color: "var(--error-text)" }}>
-              {t("Remove — record again")}
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <p className="text-sm font-medium text-(--text)">{t("Step 1 — Record your message")}</p>
-            <VoiceRecorder
-              onUploaded={(url, sec) => { setAudioUrl(url); setDuration(sec); setError(""); }}
-              disabled={submitting}
-            />
-          </div>
-        )}
+          {success && <Alert tone="success">{success}</Alert>}
+          {error && <Alert tone="error">{error}</Alert>}
 
-        {/* Optional text */}
-        <div>
-          <label className="block text-sm font-medium text-(--text) mb-1.5">
-            {t("Add a note")} <span className="text-(--muted) font-normal">{t("(optional — type in Hindi or English)")}</span>
-          </label>
-          <textarea value={text} onChange={e => setText(e.target.value)} rows={3}
-            placeholder={t("जो बात आप बताना चाहते हैं वो यहाँ लिखें… / Write what you want us to know…")}
-            className="w-full px-3.5 py-2.5 rounded-xl border text-sm resize-none focus:outline-none"
-            style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }} />
-        </div>
+          {audioUrl ? (
+            <div className="rounded-[var(--radius-control)] border border-(--border) bg-(--bg) p-4 space-y-2">
+              <p className="text-sm font-medium text-(--text)">
+                {t("Recording ready")} {duration ? `· ${fmt(duration)}` : ""}
+              </p>
+              <audio controls src={audioUrl} className="w-full h-9" />
+              <Button type="button" variant="link" size="sm" style={{ color: "var(--error-text)" }}
+                onClick={() => { setAudioUrl(""); setDuration(0); }}>
+                {t("Remove — record again")}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-(--text)">{t("Step 1 — Record your message")}</p>
+              <VoiceRecorder
+                onUploaded={(url, sec) => { setAudioUrl(url); setDuration(sec); setError(""); }}
+                disabled={submitting}
+              />
+            </div>
+          )}
 
-        <button type="submit" disabled={submitting || !audioUrl}
-          className="w-full py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50 transition-opacity hover:opacity-90"
-          style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-          {submitting ? t("Sending…") : t("Send to Janman Team")}
-        </button>
-      </form>
+          <Field label={t("Add a note")} hint={t("(optional — type in Hindi or English)")}>
+            <Textarea value={text} onChange={e => setText(e.target.value)} rows={3}
+              placeholder={t("जो बात आप बताना चाहते हैं वो यहाँ लिखें… / Write what you want us to know…")} />
+          </Field>
 
-      {/* History */}
-      <section>
-        <h2 className="font-semibold text-(--text) mb-3">{t("Your sent messages")}</h2>
+          <Button type="submit" size="lg" full loading={submitting} disabled={!audioUrl} leftIcon={<Send size={16} aria-hidden />}>
+            {submitting ? t("Sending…") : t("Send to Janman Team")}
+          </Button>
+        </form>
+      </Card>
+
+      <Section
+        title={t("Your sent messages")}
+        badge={!loadingHistory && history.length > 0 ? <Badge>{history.length}</Badge> : undefined}>
         {loadingHistory ? (
-          <div className="rounded-2xl border divide-y divide-(--border)"
-            style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
+          <Card padding="none" className="divide-y divide-(--border)">
             {Array.from({ length: 3 }).map((_, i) => (
               <div key={i} className="px-5 py-4"><SkeletonRow trailing={false} /></div>
             ))}
-          </div>
+          </Card>
         ) : history.length === 0 ? (
-          <div className="py-10 text-center rounded-2xl border"
-            style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-            <p className="text-2xl mb-2">🎤</p>
-            <p className="text-sm text-(--muted)">{t("No messages sent yet.")}</p>
-          </div>
+          <EmptyState
+            icon={<Mic size={20} />}
+            title={t("No messages sent yet.")}
+            description={t("Your recordings and the team's replies will appear here.")}
+          />
         ) : (
-          <div className="space-y-3">
-            {history.map(m => {
-              const st = STATUS_LABEL[m.status] ?? STATUS_LABEL.new;
-              return (
-                <div key={m._id} className="rounded-2xl border p-4 space-y-3"
-                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
+          <ul className="space-y-3">
+            {history.map(m => (
+              <li key={m._id}>
+                <Card className="space-y-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <p className="text-xs text-(--muted)">
+                    <p className="text-xs text-(--muted) tabular-nums">
                       {new Date(m.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
                       {m.durationSec ? ` · ${fmt(m.durationSec)}` : ""}
                     </p>
-                    <span className="text-[12px] font-semibold px-2.5 py-0.5 rounded-full"
-                      style={{ background: st.bg, color: st.color }}>
-                      {st.label}
-                    </span>
+                    <Badge tone={toneFor("speakToUs", m.status)}>{t(STATUS_LABEL[m.status] ?? STATUS_LABEL.new)}</Badge>
                   </div>
                   <audio controls src={m.audioUrl} className="w-full h-9" />
                   {m.message && (
-                    <p className="text-sm text-(--text-2) px-3 py-2 rounded-lg"
-                      style={{ background: "var(--bg)" }}>
-                      {m.message}
-                    </p>
+                    <p className="text-sm text-(--text) px-3 py-2 rounded-[var(--radius-control)] bg-(--bg)">{m.message}</p>
                   )}
-                  {m.responseNote && (
-                    <div className="px-3 py-2 rounded-lg text-sm"
-                      style={{ background: "var(--info-bg)", color: "var(--info-text)", border: "1px solid color-mix(in srgb,var(--info) 20%,transparent)" }}>
-                      <span className="font-semibold">{t("Team note:")} </span>{m.responseNote}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  {m.responseNote && <Alert tone="info" title={t("Team note:")}>{m.responseNote}</Alert>}
+                </Card>
+              </li>
+            ))}
+          </ul>
         )}
-      </section>
+      </Section>
     </div>
   );
 }

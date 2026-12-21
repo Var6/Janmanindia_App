@@ -5,7 +5,11 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
-export interface TabItem { id: string; label: ReactNode; count?: number; icon?: ReactNode; href?: string; }
+export interface TabItem {
+  id: string; label: ReactNode; count?: number; icon?: ReactNode; href?: string;
+  /** With href: light up on the exact path only (no prefix match) — for a hub tab whose siblings are nested under it. */
+  exact?: boolean;
+}
 
 interface Props {
   items: TabItem[];
@@ -25,7 +29,7 @@ interface Props {
  */
 export default function Tabs({ items, value, onChange, variant = "segmented", size = "md", ariaLabel, className }: Props) {
   const pathname = usePathname();
-  const isActive = (it: TabItem) => it.href ? (pathname === it.href || pathname.startsWith(it.href + "/")) : it.id === value;
+  const isActive = (it: TabItem) => it.href ? (pathname === it.href || (!it.exact && pathname.startsWith(it.href + "/"))) : it.id === value;
   const base = cn("inline-flex items-center gap-1.5 whitespace-nowrap font-semibold transition-colors shrink-0",
     size === "sm" ? "text-xs px-3 h-8" : "text-sm px-3.5 h-9");
   const seg = (active: boolean) => cn(base, "rounded-[calc(var(--radius-control)-2px)]",

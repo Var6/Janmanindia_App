@@ -54,7 +54,7 @@ function MobileTabBar() {
     { href: "/community", label: "Home", Icon: Home, exact: true },
     { href: "/community/case-tracker", label: "My Cases", Icon: Briefcase },
     { href: "/community/speak-to-us", label: "Help", Icon: Mic, match: ["/community/sos", "/chat"] },
-    { href: "/schemes", label: "Schemes", Icon: ScrollText },
+    { href: "/schemes", label: "Schemes", Icon: ScrollText, match: ["/livelihood"] },
     { href: "/community/profile", label: "Profile", Icon: CircleUserRound },
   ];
   return (

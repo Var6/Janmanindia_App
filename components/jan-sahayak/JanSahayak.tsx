@@ -8,7 +8,9 @@ import { useT } from "@/components/i18n/LanguageProvider";
  *  Home + AI intake triage + AI campaign designer + government schemes
  *  (Central + Bihar) + laws + PLV training with quizzes + PLV join + refer. */
 
-const W = { bg: "#FFF8F0", accent: "#C84B31", accentSoft: "rgba(200,75,49,0.08)", green: "#2E7D32", blue: "#1565C0", purple: "#6A1B9A", text: "#1A1A1A", dim: "#555", border: "#E0D5CC", muted: "#888" };
+// Design tokens (app/globals.css) instead of a private palette, so the public tool matches the
+// rest of the app in both themes. onAccent = text on accent/purple/green fills; surface = cards.
+const W = { bg: "var(--bg)", accent: "var(--accent)", accentSoft: "var(--accent-subtle)", green: "var(--success)", blue: "var(--info)", purple: "var(--accent-3)", text: "var(--text)", dim: "var(--muted)", border: "var(--border)", muted: "var(--muted-2)", surface: "var(--surface)", onAccent: "var(--accent-contrast)" };
 const BD = ["Araria","Arwal","Aurangabad","Banka","Begusarai","Bhagalpur","Bhojpur","Buxar","Darbhanga","East Champaran","Gaya","Gopalganj","Jamui","Jehanabad","Kaimur","Katihar","Khagaria","Kishanganj","Lakhisarai","Madhepura","Madhubani","Munger","Muzaffarpur","Nalanda","Nawada","Patna","Purnia","Rohtas","Saharsa","Samastipur","Saran","Sheikhpura","Sheohar","Sitamarhi","Siwan","Supaul","Vaishali","West Champaran"];
 const FELLOWS = [{ name: "Nawaz Hassan", dist: "Araria" }, { name: "Tausif Raza", dist: "Katihar" }, { name: "Mithlesh Kumar", dist: "Bhagalpur" }, { name: "Pintu Kumar Mehta", dist: "Kishanganj" }, { name: "Nagmani", dist: "Purnia" }, { name: "Sachina", dist: "Patna" }];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -115,11 +117,11 @@ export default function JanSahayakCitizen() {
   const hi = lang === "hi";
   function tx(e, h) { return hi ? h : e; }
 
-  function Btn({ children, onClick, disabled, col }) { const bg = col === "green" ? W.green : col === "purple" ? W.purple : col === "blue" ? W.blue : W.accent; return <button onClick={onClick} disabled={disabled} style={{ width: "100%", padding: "14px", borderRadius: 12, border: "none", background: disabled ? "#ccc" : bg, color: disabled ? "#999" : "#fff", fontSize: 15, fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", marginTop: 10 }}>{children}</button>; }
+  function Btn({ children, onClick, disabled, col }) { const bg = col === "green" ? W.green : col === "purple" ? W.purple : col === "blue" ? W.blue : W.accent; return <button onClick={onClick} disabled={disabled} style={{ width: "100%", padding: "14px", borderRadius: 12, border: "none", background: disabled ? "var(--bg-secondary)" : bg, color: disabled ? W.muted : W.onAccent, fontSize: 15, fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", marginTop: 10 }}>{children}</button>; }
   function Fi({ label, value, onChange, type, placeholder, rows }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}{rows ? <textarea value={value} onChange={onChange} rows={rows} placeholder={placeholder || ""} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, lineHeight: 1.6, boxSizing: "border-box", resize: "vertical" }} /> : <input type={type || "text"} value={value} onChange={onChange} placeholder={placeholder || ""} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, boxSizing: "border-box" }} />}</div>; }
-  function Fs({ label, value, onChange, options }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}<select value={value} onChange={onChange} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, background: "#fff" }}>{options.map(function (o) { const v = o.value !== undefined ? o.value : o; const l = o.label !== undefined ? o.label : o; return <option key={v} value={v}>{l}</option>; })}</select></div>; }
-  function Hdr(title, back) { return <div style={{ background: W.accent, padding: "13px 18px", display: "flex", alignItems: "center", gap: 10 }}>{back && <button onClick={back} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 8, padding: "7px 11px", fontSize: 14, cursor: "pointer" }}>←</button>}<div style={{ flex: 1, fontSize: 15, fontWeight: 700, color: "#fff" }}>{title}</div><button onClick={() => setLang(hi ? "en" : "hi")} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>{hi ? "EN" : "HI"}</button></div>; }
-  const S = { maxWidth: 480, margin: "0 auto", padding: "14px 18px 80px", fontFamily: "'Noto Sans',sans-serif" };
+  function Fs({ label, value, onChange, options }) { return <div style={{ marginBottom: 12 }}>{label && <label style={{ fontSize: 12, color: W.dim, display: "block", marginBottom: 4, fontWeight: 600 }}>{label}</label>}<select value={value} onChange={onChange} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "11px", fontSize: 14, color: W.text, background: W.surface }}>{options.map(function (o) { const v = o.value !== undefined ? o.value : o; const l = o.label !== undefined ? o.label : o; return <option key={v} value={v}>{l}</option>; })}</select></div>; }
+  function Hdr(title, back) { return <div style={{ background: W.accent, padding: "13px 18px", display: "flex", alignItems: "center", gap: 10 }}>{back && <button onClick={back} style={{ background: "color-mix(in srgb, var(--accent-contrast) 20%, transparent)", border: "none", color: W.onAccent, borderRadius: 8, padding: "7px 11px", fontSize: 14, cursor: "pointer" }}>←</button>}<div style={{ flex: 1, fontSize: 15, fontWeight: 700, color: W.onAccent }}>{title}</div><button onClick={() => setLang(hi ? "en" : "hi")} style={{ background: "color-mix(in srgb, var(--accent-contrast) 20%, transparent)", border: "none", color: W.onAccent, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>{hi ? "EN" : "HI"}</button></div>; }
+  const S = { maxWidth: 480, margin: "0 auto", padding: "14px 18px 80px", fontFamily: "inherit" };
 
   async function doSubmit() {
     setLoading(true);
@@ -157,16 +159,16 @@ export default function JanSahayakCitizen() {
 
   // ── HOME ────────────────────────────────────────────────────────────────────
   if (screen === "home") return (
-    <div style={{ minHeight: "100vh", background: "linear-gradient(160deg,#8B1A0A 0%,#C84B31 50%,#E8835C 100%)", fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: "linear-gradient(160deg, color-mix(in srgb, var(--accent) 65%, black) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 70%, white) 100%)", fontFamily: "inherit" }}>
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "36px 20px 60px" }}>
         <div style={{ textAlign: "center", marginBottom: 28 }}>
-          <div style={{ width: 65, height: 65, borderRadius: 17, background: "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32, margin: "0 auto 12px" }}>⚖</div>
-          <h1 style={{ fontSize: 27, fontWeight: 700, color: "#fff", marginBottom: 3 }}>{tx("Jan Sahayak", "जन सहायक")}</h1>
-          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.85)" }}>Janman People&apos;s Foundation · Jan Nyaya Abhiyan</p>
-          <p style={{ fontSize: 11, color: "rgba(255,255,255,0.7)", marginTop: 2 }}>{tx("Free Legal Help · Bihar", "मुफ्त कानूनी मदद · बिहार")}</p>
+          <div style={{ width: 65, height: 65, borderRadius: 17, background: "color-mix(in srgb, var(--accent-contrast) 20%, transparent)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32, margin: "0 auto 12px" }}>⚖</div>
+          <h1 style={{ fontSize: 27, fontWeight: 700, color: W.onAccent, marginBottom: 3 }}>{tx("Jan Sahayak", "जन सहायक")}</h1>
+          <p style={{ fontSize: 12, color: "color-mix(in srgb, var(--accent-contrast) 85%, transparent)" }}>Janman People&apos;s Foundation · Jan Nyaya Abhiyan</p>
+          <p style={{ fontSize: 11, color: "color-mix(in srgb, var(--accent-contrast) 70%, transparent)", marginTop: 2 }}>{tx("Free Legal Help · Bihar", "मुफ्त कानूनी मदद · बिहार")}</p>
         </div>
-        <div style={{ background: "rgba(255,255,255,0.12)", borderRadius: 12, padding: "11px", marginBottom: 14, display: "flex", justifyContent: "center", gap: 8 }}>
-          {["hi", "en"].map((l) => <button key={l} onClick={() => setLang(l)} style={{ padding: "7px 20px", borderRadius: 9, border: "none", background: lang === l ? "#fff" : "transparent", color: lang === l ? "#C84B31" : "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{l === "hi" ? "हिंदी" : "English"}</button>)}
+        <div style={{ background: "color-mix(in srgb, var(--accent-contrast) 12%, transparent)", borderRadius: 12, padding: "11px", marginBottom: 14, display: "flex", justifyContent: "center", gap: 8 }}>
+          {["hi", "en"].map((l) => <button key={l} onClick={() => setLang(l)} style={{ padding: "7px 20px", borderRadius: 9, border: "none", background: lang === l ? W.onAccent : "transparent", color: lang === l ? W.accent : W.onAccent, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{l === "hi" ? "हिंदी" : "English"}</button>)}
         </div>
         {[
           { icon: "🆘", label: tx("Get Help Now", "अभी मदद लें"), sub: tx("Legal issue, FIR, rights violation", "कानूनी समस्या, FIR, अधिकार उल्लंघन"), fn: () => { setScreen("intake"); setStep(1); }, primary: true },
@@ -177,25 +179,25 @@ export default function JanSahayakCitizen() {
           { icon: "🤝", label: tx("Join as PLV Volunteer", "PLV बनें"), sub: tx("Register for paralegal training — free", "पैरालीगल प्रशिक्षण के लिए पंजीकरण — मुफ्त"), fn: () => setScreen("plvJoin") },
           { icon: "📨", label: tx("Refer Someone as PLV", "किसी को PLV रेफर करें"), sub: tx("Your referral code: " + refCode, "आपका कोड: " + refCode), fn: () => setScreen("plvRefer") },
         ].map((item, i) => (
-          <button key={i} onClick={item.fn} style={{ width: "100%", textAlign: "left", padding: "13px 16px", borderRadius: 13, border: item.primary ? "none" : item.highlight ? "2px solid rgba(255,255,180,0.7)" : "2px solid rgba(255,255,255,0.42)", background: item.primary ? "#fff" : item.highlight ? "rgba(255,255,150,0.1)" : "transparent", color: item.primary ? "#C84B31" : "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer", marginBottom: 8, display: "flex", alignItems: "center", gap: 12 }}>
+          <button key={i} onClick={item.fn} style={{ width: "100%", textAlign: "left", padding: "13px 16px", borderRadius: 13, border: item.primary ? "none" : item.highlight ? "2px solid color-mix(in srgb, var(--accent-contrast) 70%, transparent)" : "2px solid rgba(255,255,255,0.42)", background: item.primary ? W.onAccent : item.highlight ? "color-mix(in srgb, var(--accent-contrast) 10%, transparent)" : "transparent", color: item.primary ? W.accent : W.onAccent, fontSize: 14, fontWeight: 700, cursor: "pointer", marginBottom: 8, display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ fontSize: 22, flexShrink: 0 }}>{item.icon}</span>
             <div style={{ flex: 1 }}><div>{item.label}</div><div style={{ fontSize: 11, opacity: .83, fontWeight: 400, marginTop: 2 }}>{item.sub}</div></div>
             <span style={{ marginLeft: "auto", fontSize: 16, opacity: .7 }}>→</span>
           </button>
         ))}
-        <div style={{ textAlign: "center", marginTop: 12, fontSize: 11, color: "rgba(255,255,255,0.68)" }}>🚨 {t("Emergency")}: 112 · {t("Women")}: 181 · {t("Children")}: 1098 · {t("Legal Aid")}: 15100</div>
+        <div style={{ textAlign: "center", marginTop: 12, fontSize: 11, color: "color-mix(in srgb, var(--accent-contrast) 68%, transparent)" }}>🚨 {t("Emergency")}: 112 · {t("Women")}: 181 · {t("Children")}: 1098 · {t("Legal Aid")}: 15100</div>
       </div>
     </div>
   );
 
   // ── CAMPAIGN ────────────────────────────────────────────────────────────────
   if (screen === "campaign") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
       {Hdr(tx("Design a Campaign", "अभियान बनाएं"), () => setScreen("home"))}
       <div style={{ display: "flex", margin: "12px 18px 0" }}>{[1, 2, 3].map((i) => <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= campStep ? W.purple : W.border, marginRight: i < 3 ? 4 : 0 }} />)}</div>
       <div style={S}>
         {campStep === 1 && <div>
-          <div style={{ background: "rgba(106,27,154,0.07)", borderRadius: 12, padding: "13px 15px", marginBottom: 14, border: "1px solid rgba(106,27,154,0.2)" }}>
+          <div style={{ background: "color-mix(in srgb, var(--accent-3) 7%, transparent)", borderRadius: 12, padding: "13px 15px", marginBottom: 14, border: "1px solid color-mix(in srgb, var(--accent-3) 20%, transparent)" }}>
             <div style={{ fontWeight: 700, fontSize: 13, color: W.purple, marginBottom: 4 }}>{tx("Plan a campaign with AI", "AI के साथ अभियान बनाएं")}</div>
             <div style={{ fontSize: 12, color: W.dim, lineHeight: 1.7 }}>{tx("Inspired by India's great peoples' movements — Right to Food, Narmada, Dalit rights, women's movements. A Janman lawyer or social worker can help implement it.", "भारत के महान जन आंदोलनों से प्रेरित — अधिकार, न्याय, और कला के माध्यम से।")}</div>
           </div>
@@ -215,14 +217,14 @@ export default function JanSahayakCitizen() {
         {campStep === 2 && <div>
           <h3 style={{ fontSize: 15, fontWeight: 700, color: W.text, marginBottom: 10 }}>{tx("Choose campaign art format", "अभियान का कला प्रारूप चुनें")}</h3>
           {ART_FORMATS.map((af) => (
-            <button key={af.name} onClick={() => setCampForm((p) => ({ ...p, artFormat: af.name }))} style={{ width: "100%", textAlign: "left", padding: "11px 13px", borderRadius: 11, border: "2px solid " + (campForm.artFormat === af.name ? W.purple : W.border), background: campForm.artFormat === af.name ? "rgba(106,27,154,0.07)" : "#fff", marginBottom: 8, cursor: "pointer", display: "flex", gap: 12 }}>
+            <button key={af.name} onClick={() => setCampForm((p) => ({ ...p, artFormat: af.name }))} style={{ width: "100%", textAlign: "left", padding: "11px 13px", borderRadius: 11, border: "2px solid " + (campForm.artFormat === af.name ? W.purple : W.border), background: campForm.artFormat === af.name ? "color-mix(in srgb, var(--accent-3) 7%, transparent)" : W.surface, marginBottom: 8, cursor: "pointer", display: "flex", gap: 12 }}>
               <span style={{ fontSize: 21, flexShrink: 0, marginTop: 2 }}>{af.icon}</span>
               <div><div style={{ fontWeight: 700, fontSize: 13, color: W.text }}>{hi ? af.hi : af.name}</div><div style={{ fontSize: 11, color: W.dim, marginTop: 2, lineHeight: 1.5 }}>{af.desc}</div></div>
             </button>
           ))}
           <h3 style={{ fontSize: 14, fontWeight: 700, color: W.text, marginBottom: 7, marginTop: 8 }}>{tx("Inspired by which movement?", "किस आंदोलन से प्रेरित?")}</h3>
           <Fs label="" value={campForm.movement} onChange={(e) => setCampForm((p) => ({ ...p, movement: e.target.value }))} options={[{ value: "", label: tx("— Choose a movement —", "— आंदोलन चुनें —") }, ...MOVEMENTS.map((m) => ({ value: m.name, label: m.name + " (" + m.theme + ")" }))]} />
-          {campForm.movement && (() => { const m = MOVEMENTS.find((x) => x.name === campForm.movement); return m ? <div style={{ background: "rgba(106,27,154,0.07)", borderRadius: 9, padding: "9px 12px", marginBottom: 10, fontSize: 12, color: W.dim }}>{m.tools.map((t, i) => <div key={i}>• {t}</div>)}</div> : null; })()}
+          {campForm.movement && (() => { const m = MOVEMENTS.find((x) => x.name === campForm.movement); return m ? <div style={{ background: "color-mix(in srgb, var(--accent-3) 7%, transparent)", borderRadius: 9, padding: "9px 12px", marginBottom: 10, fontSize: 12, color: W.dim }}>{m.tools.map((t, i) => <div key={i}>• {t}</div>)}</div> : null; })()}
           <h3 style={{ fontSize: 14, fontWeight: 700, color: W.text, marginBottom: 7 }}>{tx("Panchayat stakeholders (optional)", "पंचायत हितधारक (वैकल्पिक)")}</h3>
           {PSTAKE.map((r) => (
             <div key={r.k} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 7 }}>
@@ -232,25 +234,25 @@ export default function JanSahayakCitizen() {
           ))}
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <button onClick={() => setCampStep(1)} style={{ flex: 1, padding: "12px", borderRadius: 10, border: "2px solid " + W.border, background: "transparent", color: W.dim, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>← {tx("Back", "वापस")}</button>
-            <button onClick={doCampaign} disabled={campLoad} style={{ flex: 2, padding: "12px", borderRadius: 10, border: "none", background: W.purple, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{campLoad ? tx("🎨 Designing...", "🎨 बना रहे हैं...") : tx("🎨 Design My Campaign →", "🎨 मेरा अभियान बनाएं →")}</button>
+            <button onClick={doCampaign} disabled={campLoad} style={{ flex: 2, padding: "12px", borderRadius: 10, border: "none", background: W.purple, color: W.onAccent, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{campLoad ? tx("🎨 Designing...", "🎨 बना रहे हैं...") : tx("🎨 Design My Campaign →", "🎨 मेरा अभियान बनाएं →")}</button>
           </div>
         </div>}
         {campStep === 3 && <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
             <div style={{ fontWeight: 700, fontSize: 15, color: W.purple }}>{tx("Your Campaign Plan", "आपका अभियान प्लान")}</div>
             <div style={{ display: "flex", gap: 6 }}>
-              {campOut && <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(campOut)} style={{ padding: "6px 11px", borderRadius: 7, border: "none", background: W.purple, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>{tx("Copy", "कॉपी")}</button>}
+              {campOut && <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(campOut)} style={{ padding: "6px 11px", borderRadius: 7, border: "none", background: W.purple, color: W.onAccent, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>{tx("Copy", "कॉपी")}</button>}
               <button onClick={() => { setCampStep(1); setCampOut(""); }} style={{ padding: "6px 11px", borderRadius: 7, border: "1px solid " + W.border, background: "transparent", color: W.dim, fontSize: 11, cursor: "pointer" }}>{tx("New", "नया")}</button>
             </div>
           </div>
           {campLoad && <div style={{ padding: "30px", textAlign: "center", color: W.purple, fontSize: 13 }}>🎨 {tx("Designing your campaign...", "आपका अभियान बना रहे हैं...")}</div>}
-          {campOut && <div style={{ background: "#fff", borderRadius: 13, padding: "16px 18px", border: "1px solid " + W.border, marginBottom: 12 }}>
-            <pre style={{ fontFamily: "'Noto Sans',sans-serif", fontSize: 13, color: W.text, whiteSpace: "pre-wrap", lineHeight: 1.85, margin: 0, maxHeight: 550, overflowY: "auto" }}>{campOut}</pre>
+          {campOut && <div style={{ background: W.surface, borderRadius: 13, padding: "16px 18px", border: "1px solid " + W.border, marginBottom: 12 }}>
+            <pre style={{ fontFamily: "inherit", fontSize: 13, color: W.text, whiteSpace: "pre-wrap", lineHeight: 1.85, margin: 0, maxHeight: 550, overflowY: "auto" }}>{campOut}</pre>
           </div>}
-          {campOut && <div style={{ background: "rgba(106,27,154,0.07)", borderRadius: 12, padding: "13px 15px", border: "1px solid rgba(106,27,154,0.2)" }}>
+          {campOut && <div style={{ background: "color-mix(in srgb, var(--accent-3) 7%, transparent)", borderRadius: 12, padding: "13px 15px", border: "1px solid color-mix(in srgb, var(--accent-3) 20%, transparent)" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: W.purple, marginBottom: 5 }}>{tx("Need help implementing?", "लागू करने में मदद चाहिए?")}</div>
             <div style={{ fontSize: 12, color: W.dim, marginBottom: 8 }}>{tx("Connect with your Janman lawyer or social worker to develop and implement this campaign.", "इस अभियान को लागू करने के लिए जनमन वकील या सामाजिक कार्यकर्ता से जुड़ें।")}</div>
-            <button onClick={() => { setForm((p) => ({ ...p, issue: tx("Campaign support needed: ", "अभियान में मदद चाहिए: ") + campForm.issue })); setScreen("intake"); setStep(1); }} style={{ width: "100%", padding: "10px", borderRadius: 9, border: "none", background: W.accent, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Connect with Janman Team →", "जनमन टीम से जुड़ें →")}</button>
+            <button onClick={() => { setForm((p) => ({ ...p, issue: tx("Campaign support needed: ", "अभियान में मदद चाहिए: ") + campForm.issue })); setScreen("intake"); setStep(1); }} style={{ width: "100%", padding: "10px", borderRadius: 9, border: "none", background: W.accent, color: W.onAccent, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Connect with Janman Team →", "जनमन टीम से जुड़ें →")}</button>
           </div>}
         </div>}
       </div>
@@ -259,7 +261,7 @@ export default function JanSahayakCitizen() {
 
   // ── INTAKE ──────────────────────────────────────────────────────────────────
   if (screen === "intake") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
       {Hdr(tx("Get Help", "मदद लें"), () => { if (step === 1) setScreen("home"); else setStep(step - 1); })}
       <div style={{ display: "flex", margin: "12px 18px 0" }}>{[1, 2].map((i) => <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= step ? W.accent : W.border, marginRight: i < 2 ? 4 : 0 }} />)}</div>
       <div style={S}>
@@ -283,16 +285,16 @@ export default function JanSahayakCitizen() {
         </div>}
         {step === 3 && triage && <div>
           <div style={{ textAlign: "center", marginBottom: 16 }}><div style={{ fontSize: 50, marginBottom: 9 }}>{triage.urgency === "high" ? "🚨" : "✓"}</div><h2 style={{ fontSize: 21, fontWeight: 700, color: W.text, marginBottom: 3 }}>{tx("Thank You", "धन्यवाद")}</h2><p style={{ fontSize: 12, color: W.dim }}>{tx("Your request has been received.", "आपका अनुरोध प्राप्त हो गया।")}</p></div>
-          <div style={{ background: triage.type === "legal" ? W.accentSoft : "rgba(46,125,50,0.08)", borderRadius: 12, padding: "14px 16px", marginBottom: 10, border: "2px solid " + (triage.type === "legal" ? W.accent : W.green) }}>
+          <div style={{ background: triage.type === "legal" ? W.accentSoft : "color-mix(in srgb, var(--success) 8%, transparent)", borderRadius: 12, padding: "14px 16px", marginBottom: 10, border: "2px solid " + (triage.type === "legal" ? W.accent : W.green) }}>
             <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 7 }}><span style={{ fontSize: 19 }}>{triage.type === "legal" ? "⚖" : "📜"}</span><div style={{ fontWeight: 700, fontSize: 14, color: triage.type === "legal" ? W.accent : W.green }}>{hi ? (triage.type === "legal" ? "कानूनी मामला — वकील को सौंपा" : "योजना मामला — सामाजिक कार्यकर्ता को सौंपा") : (triage.type === "legal" ? "Legal Issue — Assigned to Lawyer" : "Welfare Issue — Assigned to Social Worker")}</div></div>
             <div style={{ fontSize: 13, color: W.text, lineHeight: 1.7 }}>{hi ? triage.hi_summary : triage.summary}</div>
             {triage.issues && triage.issues.map((x, i) => <div key={i} style={{ fontSize: 11, color: W.dim, paddingTop: 3 }}>• {x}</div>)}
           </div>
-          {fellow && <div style={{ background: "#fff", borderRadius: 12, padding: "12px 15px", marginBottom: 10, border: "1px solid " + W.border }}>
+          {fellow && <div style={{ background: W.surface, borderRadius: 12, padding: "12px 15px", marginBottom: 10, border: "1px solid " + W.border }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: W.dim, marginBottom: 5 }}>{tx("ASSIGNED LAWYER:", "आपके वकील:")}</div>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}><div style={{ width: 36, height: 36, borderRadius: 9, background: W.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 700, color: W.accent }}>{fellow.name[0]}</div><div><div style={{ fontWeight: 700, fontSize: 13, color: W.text }}>{fellow.name}</div><div style={{ fontSize: 11, color: W.dim }}>{t("District Legal Fellow")} — {fellow.dist}</div></div></div>
           </div>}
-          <div style={{ background: "#fff", borderRadius: 12, padding: "12px 15px", marginBottom: 12, border: "1px solid " + W.border }}>
+          <div style={{ background: W.surface, borderRadius: 12, padding: "12px 15px", marginBottom: 12, border: "1px solid " + W.border }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: W.dim, marginBottom: 6 }}>{tx("NEXT STEPS:", "अगले कदम:")}</div>
             {(hi ? triage.hi_next_steps : triage.next_steps).map((s, i) => <div key={i} style={{ fontSize: 13, color: W.text, padding: "3px 0", display: "flex", gap: 7 }}><span style={{ color: W.accent, fontWeight: 700, flexShrink: 0 }}>{i + 1}.</span>{s}</div>)}
           </div>
@@ -304,16 +306,16 @@ export default function JanSahayakCitizen() {
 
   // ── SCHEMES ─────────────────────────────────────────────────────────────────
   if (screen === "schemes") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
       {Hdr(tx("Government Schemes", "सरकारी योजनाएं"), () => setScreen("home"))}
       <div style={S}>
         <input value={schQ} onChange={(e) => setSchQ(e.target.value)} placeholder={tx("Search schemes...", "योजनाएं खोजें...")} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "10px 13px", fontSize: 14, color: W.text, marginBottom: 10, boxSizing: "border-box" }} />
         <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-          {["central", "bihar"].map((tab) => <button key={tab} onClick={() => { setSchTab(tab); setSchQ(""); }} style={{ flex: 1, padding: "10px", borderRadius: 10, border: "none", background: schTab === tab ? W.accent : "#fff", color: schTab === tab ? "#fff" : W.dim, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tab === "central" ? tx("Central Govt", "केंद्र सरकार") : tx("Bihar Govt", "बिहार सरकार")}</button>)}
+          {["central", "bihar"].map((tab) => <button key={tab} onClick={() => { setSchTab(tab); setSchQ(""); }} style={{ flex: 1, padding: "10px", borderRadius: 10, border: "none", background: schTab === tab ? W.accent : W.surface, color: schTab === tab ? W.surface : W.dim, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tab === "central" ? tx("Central Govt", "केंद्र सरकार") : tx("Bihar Govt", "बिहार सरकार")}</button>)}
         </div>
         {schemes.length === 0 && <div style={{ textAlign: "center", color: W.dim, padding: 20 }}>{t("No schemes found.")}</div>}
         {schemes.map((s) => (
-          <details key={s.id} style={{ background: "#fff", borderRadius: 12, marginBottom: 9, border: "1px solid " + W.border, overflow: "hidden" }}>
+          <details key={s.id} style={{ background: W.surface, borderRadius: 12, marginBottom: 9, border: "1px solid " + W.border, overflow: "hidden" }}>
             <summary style={{ padding: "13px 15px", cursor: "pointer", listStyle: "none" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                 <div style={{ flex: 1 }}><div style={{ display: "inline-block", fontSize: 10, background: W.accentSoft, color: W.accent, borderRadius: 5, padding: "2px 7px", fontWeight: 700, marginBottom: 4 }}>{s.cat}</div><div style={{ fontWeight: 700, fontSize: 13, color: W.text }}>{hi ? s.hi : s.name}</div><div style={{ fontSize: 11, color: W.dim, marginTop: 2 }}>{hi ? s.hi_desc : s.desc}</div></div>
@@ -326,8 +328,8 @@ export default function JanSahayakCitizen() {
               <div style={{ fontSize: 11, fontWeight: 700, color: W.dim, marginBottom: 4 }}>{tx("DOCUMENTS:", "दस्तावेज:")}</div>
               {s.docs.map((d, i) => <div key={i} style={{ fontSize: 12, color: W.text, padding: "2px 0", display: "flex", gap: 5 }}><span style={{ color: W.green }}>✓</span>{d}</div>)}
               <div style={{ marginTop: 8, padding: "8px 11px", background: W.accentSoft, borderRadius: 7, fontSize: 12, color: W.accent }}>📍 {s.apply}</div>
-              {s.hotline && <div style={{ marginTop: 5, padding: "7px 11px", background: "rgba(46,125,50,0.08)", borderRadius: 7, fontSize: 12, color: W.green }}>📞 {s.hotline}</div>}
-              <button onClick={() => { setForm((p) => ({ ...p, issue: tx("I need help with scheme: ", "इस योजना में मदद चाहिए: ") + (hi ? s.hi : s.name) })); setScreen("intake"); setStep(2); }} style={{ width: "100%", marginTop: 9, padding: "9px", borderRadius: 9, border: "none", background: W.accent, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Get Help →", "मदद लें →")}</button>
+              {s.hotline && <div style={{ marginTop: 5, padding: "7px 11px", background: "color-mix(in srgb, var(--success) 8%, transparent)", borderRadius: 7, fontSize: 12, color: W.green }}>📞 {s.hotline}</div>}
+              <button onClick={() => { setForm((p) => ({ ...p, issue: tx("I need help with scheme: ", "इस योजना में मदद चाहिए: ") + (hi ? s.hi : s.name) })); setScreen("intake"); setStep(2); }} style={{ width: "100%", marginTop: 9, padding: "9px", borderRadius: 9, border: "none", background: W.accent, color: W.onAccent, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Get Help →", "मदद लें →")}</button>
             </div>
           </details>
         ))}
@@ -337,13 +339,13 @@ export default function JanSahayakCitizen() {
 
   // ── LAWS ────────────────────────────────────────────────────────────────────
   if (screen === "laws") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
       {Hdr(tx("Know Your Rights", "अपने अधिकार जानें"), () => { if (activeLaw) { setActiveLaw(null); } else { setScreen("home"); } })}
       <div style={S}>
         {!activeLaw && <div>
           <input value={lawQ} onChange={(e) => setLawQ(e.target.value)} placeholder={tx("Search laws...", "कानून खोजें...")} style={{ width: "100%", border: "2px solid " + W.border, borderRadius: 10, padding: "10px 13px", fontSize: 14, color: W.text, marginBottom: 12, boxSizing: "border-box" }} />
           {laws.map((l) => (
-            <button key={l.id} onClick={() => setActiveLaw(l)} style={{ width: "100%", textAlign: "left", padding: "12px 14px", borderRadius: 12, border: "1px solid " + W.border, background: "#fff", marginBottom: 8, cursor: "pointer", display: "flex", gap: 10 }}>
+            <button key={l.id} onClick={() => setActiveLaw(l)} style={{ width: "100%", textAlign: "left", padding: "12px 14px", borderRadius: 12, border: "1px solid " + W.border, background: W.surface, marginBottom: 8, cursor: "pointer", display: "flex", gap: 10 }}>
               <div style={{ flex: 1 }}><div style={{ display: "inline-block", fontSize: 10, background: W.accentSoft, color: W.accent, borderRadius: 5, padding: "2px 7px", fontWeight: 700, marginBottom: 3 }}>{l.cat}</div><div style={{ fontWeight: 700, fontSize: 13, color: W.text, lineHeight: 1.4 }}>{hi ? l.hi : l.name}</div><div style={{ fontSize: 11, color: W.dim, marginTop: 3 }}>{hi ? l.hi_desc : l.desc}</div></div>
               <span style={{ fontSize: 15, color: W.accent, flexShrink: 0, marginTop: 4 }}>→</span>
             </button>
@@ -351,20 +353,20 @@ export default function JanSahayakCitizen() {
         </div>}
         {activeLaw && <div>
           <button onClick={() => setActiveLaw(null)} style={{ background: "none", border: "none", color: W.accent, fontSize: 13, fontWeight: 700, cursor: "pointer", marginBottom: 11, padding: "3px 0" }}>← {tx("Back", "वापस")}</button>
-          <div style={{ background: "#fff", borderRadius: 12, padding: "15px 17px", marginBottom: 10, border: "1px solid " + W.border }}>
+          <div style={{ background: W.surface, borderRadius: 12, padding: "15px 17px", marginBottom: 10, border: "1px solid " + W.border }}>
             <div style={{ display: "inline-block", fontSize: 10, background: W.accentSoft, color: W.accent, borderRadius: 5, padding: "2px 7px", fontWeight: 700, marginBottom: 7 }}>{activeLaw.cat}</div>
             <h2 style={{ fontSize: 17, fontWeight: 700, color: W.text, marginBottom: 7, lineHeight: 1.4 }}>{hi ? activeLaw.hi : activeLaw.name}</h2>
             <p style={{ fontSize: 13, color: W.dim, lineHeight: 1.75 }}>{hi ? activeLaw.hi_desc : activeLaw.desc}</p>
           </div>
-          <div style={{ background: "#fff", borderRadius: 12, padding: "15px 17px", border: "1px solid " + W.border }}>
+          <div style={{ background: W.surface, borderRadius: 12, padding: "15px 17px", border: "1px solid " + W.border }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: W.dim, marginBottom: 12 }}>❓ {tx("Frequently Asked Questions", "अक्सर पूछे जाने वाले प्रश्न")}</div>
             {activeLaw.faqs.map((faq, i) => (
               <details key={i} style={{ marginBottom: 9, padding: "11px 13px", background: W.accentSoft, borderRadius: 9 }}>
                 <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13, color: W.text, listStyle: "none" }}>{faq.q}</summary>
-                <div style={{ fontSize: 12, color: W.dim, lineHeight: 1.7, marginTop: 9, paddingTop: 9, borderTop: "1px solid #E0D5CC80" }}>{faq.a}</div>
+                <div style={{ fontSize: 12, color: W.dim, lineHeight: 1.7, marginTop: 9, paddingTop: 9, borderTop: "1px solid var(--border)" }}>{faq.a}</div>
               </details>
             ))}
-            <button onClick={() => { setForm((p) => ({ ...p, issue: tx("I need help with: ", "इस बारे में मदद चाहिए: ") + (hi ? activeLaw.hi : activeLaw.name) })); setScreen("intake"); setStep(2); }} style={{ width: "100%", marginTop: 6, padding: "10px", borderRadius: 9, border: "none", background: W.accent, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Get Legal Help →", "कानूनी मदद लें →")}</button>
+            <button onClick={() => { setForm((p) => ({ ...p, issue: tx("I need help with: ", "इस बारे में मदद चाहिए: ") + (hi ? activeLaw.hi : activeLaw.name) })); setScreen("intake"); setStep(2); }} style={{ width: "100%", marginTop: 6, padding: "10px", borderRadius: 9, border: "none", background: W.accent, color: W.onAccent, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Get Legal Help →", "कानूनी मदद लें →")}</button>
           </div>
         </div>}
       </div>
@@ -374,17 +376,17 @@ export default function JanSahayakCitizen() {
   // ── PLV TRAINING ────────────────────────────────────────────────────────────
   if (screen === "plvTrain") {
     if (activeMod) return (
-      <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+      <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
         {Hdr(hi ? activeMod.hi : activeMod.title, () => { setActiveMod(null); setQuizAns(null); })}
         <div style={S}>
-          <div style={{ background: "#fff", borderRadius: 12, padding: "16px 18px", marginBottom: 11, border: "1px solid " + W.border }}><p style={{ fontSize: 14, color: W.text, lineHeight: 1.85, whiteSpace: "pre-wrap" }}>{hi ? activeMod.hi_content : activeMod.content}</p></div>
+          <div style={{ background: W.surface, borderRadius: 12, padding: "16px 18px", marginBottom: 11, border: "1px solid " + W.border }}><p style={{ fontSize: 14, color: W.text, lineHeight: 1.85, whiteSpace: "pre-wrap" }}>{hi ? activeMod.hi_content : activeMod.content}</p></div>
           <div style={{ background: W.accentSoft, borderRadius: 12, padding: "15px 17px", border: "1px solid " + W.accent + "30" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: W.accent, marginBottom: 10 }}>🎯 {tx("Quiz — Check what you learned", "प्रश्न — क्या सीखा?")}</div>
             {activeMod.quiz.map((q, qi) => (
               <div key={qi}>
                 <div style={{ fontSize: 14, fontWeight: 600, color: W.text, marginBottom: 10 }}>{hi ? q.hi_q : q.q}</div>
-                {q.opts.map((opt, oi) => { const correct = oi === q.ans; const sel = quizAns === oi; const show = quizAns !== null; let bg = "#fff"; let brd = "1px solid " + W.border; let col = W.text; if (show && correct) { bg = "rgba(46,125,50,0.1)"; brd = "2px solid " + W.green; col = W.green; } else if (show && sel && !correct) { bg = "rgba(200,75,49,0.1)"; brd = "2px solid " + W.accent; col = W.accent; } return <button key={oi} onClick={() => { if (quizAns === null) setQuizAns(oi); }} style={{ width: "100%", textAlign: "left", padding: "10px 13px", borderRadius: 9, border: brd, background: bg, color: col, fontSize: 13, cursor: quizAns === null ? "pointer" : "default", marginBottom: 6, fontWeight: correct && show ? 700 : 400 }}>{show && correct ? "✓ " : show && sel && !correct ? "✗ " : ""}{opt}</button>; })}
-                {quizAns !== null && <div style={{ padding: "9px 12px", background: "rgba(46,125,50,0.1)", borderRadius: 9, fontSize: 13, color: W.green, marginTop: 3 }}>{quizAns === q.ans ? tx("Correct! Well done!", "सही उत्तर! शाबाश!") : tx("Correct answer: ", "सही उत्तर: ") + q.opts[q.ans]}</div>}
+                {q.opts.map((opt, oi) => { const correct = oi === q.ans; const sel = quizAns === oi; const show = quizAns !== null; let bg = W.surface; let brd = "1px solid " + W.border; let col = W.text; if (show && correct) { bg = "color-mix(in srgb, var(--success) 10%, transparent)"; brd = "2px solid " + W.green; col = W.green; } else if (show && sel && !correct) { bg = "color-mix(in srgb, var(--accent) 10%, transparent)"; brd = "2px solid " + W.accent; col = W.accent; } return <button key={oi} onClick={() => { if (quizAns === null) setQuizAns(oi); }} style={{ width: "100%", textAlign: "left", padding: "10px 13px", borderRadius: 9, border: brd, background: bg, color: col, fontSize: 13, cursor: quizAns === null ? "pointer" : "default", marginBottom: 6, fontWeight: correct && show ? 700 : 400 }}>{show && correct ? "✓ " : show && sel && !correct ? "✗ " : ""}{opt}</button>; })}
+                {quizAns !== null && <div style={{ padding: "9px 12px", background: "color-mix(in srgb, var(--success) 10%, transparent)", borderRadius: 9, fontSize: 13, color: W.green, marginTop: 3 }}>{quizAns === q.ans ? tx("Correct! Well done!", "सही उत्तर! शाबाश!") : tx("Correct answer: ", "सही उत्तर: ") + q.opts[q.ans]}</div>}
               </div>
             ))}
           </div>
@@ -393,12 +395,12 @@ export default function JanSahayakCitizen() {
       </div>
     );
     return (
-      <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+      <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
         {Hdr(tx("PLV Training", "PLV प्रशिक्षण"), () => setScreen("home"))}
         <div style={S}>
           <div style={{ fontSize: 13, color: W.dim, marginBottom: 13, lineHeight: 1.6 }}>{tx("Learn legal rights and teach them in your community. Complete each module and take the quiz.", "कानूनी अधिकार सीखें और समुदाय में सिखाएं। प्रत्येक मॉड्यूल पूरा करें और प्रश्न दें।")}</div>
           {PLV_MOD.map((m) => (
-            <button key={m.id} onClick={() => { setActiveMod(m); setQuizAns(null); }} style={{ width: "100%", textAlign: "left", padding: "13px 15px", borderRadius: 12, border: "1px solid " + W.border, background: "#fff", marginBottom: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 12 }}>
+            <button key={m.id} onClick={() => { setActiveMod(m); setQuizAns(null); }} style={{ width: "100%", textAlign: "left", padding: "13px 15px", borderRadius: 12, border: "1px solid " + W.border, background: W.surface, marginBottom: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 12 }}>
               <span style={{ fontSize: 23, flexShrink: 0 }}>{m.icon}</span>
               <div style={{ flex: 1 }}><div style={{ fontWeight: 700, fontSize: 13, color: W.text }}>{hi ? m.hi : m.title}</div><div style={{ fontSize: 11, color: W.dim, marginTop: 2 }}>{tx("Tap to learn · Quiz included", "सीखने के लिए दबाएं · प्रश्न भी हैं")}</div></div>
               <span style={{ fontSize: 15, color: W.accent }}>→</span>
@@ -411,7 +413,7 @@ export default function JanSahayakCitizen() {
 
   // ── PLV JOIN ────────────────────────────────────────────────────────────────
   if (screen === "plvJoin") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
       {Hdr(tx("Join as PLV Volunteer", "PLV बनें"), () => setScreen("home"))}
       <div style={S}>
         <div style={{ background: W.accentSoft, borderRadius: 12, padding: "13px 15px", marginBottom: 13, border: "1px solid " + W.accent + "33" }}>
@@ -435,7 +437,7 @@ export default function JanSahayakCitizen() {
 
   // ── PLV SUCCESS ─────────────────────────────────────────────────────────────
   if (screen === "plvOk") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
       <div style={{ textAlign: "center", maxWidth: 360 }}>
         <div style={{ fontSize: 56, marginBottom: 12 }}>🎉</div>
         <h2 style={{ fontSize: 22, fontWeight: 700, color: W.text, marginBottom: 6 }}>{tx("Application Received!", "आवेदन प्राप्त हुआ!")}</h2>
@@ -452,19 +454,19 @@ export default function JanSahayakCitizen() {
 
   // ── PLV REFER ───────────────────────────────────────────────────────────────
   if (screen === "plvRefer") return (
-    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "'Noto Sans',sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: W.bg, fontFamily: "inherit" }}>
       {Hdr(tx("Refer Someone as PLV", "PLV के लिए रेफर करें"), () => setScreen("home"))}
       <div style={S}>
         <div style={{ background: W.accentSoft, borderRadius: 12, padding: "16px", marginBottom: 13, textAlign: "center", border: "1px solid " + W.accent + "33" }}>
           <div style={{ fontSize: 12, color: W.dim, marginBottom: 5 }}>{tx("Your Referral Code:", "आपका रेफरल कोड:")}</div>
           <div style={{ fontSize: 25, fontWeight: 700, color: W.accent, letterSpacing: 3, marginBottom: 9 }}>{refCode}</div>
-          <button onClick={() => navigator.clipboard && navigator.clipboard.writeText("Join Jan Sahayak PLV Programme — code: " + refCode + " | Janman Peoples Foundation")} style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: W.accent, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Copy & Share", "कॉपी और शेयर करें")}</button>
+          <button onClick={() => navigator.clipboard && navigator.clipboard.writeText("Join Jan Sahayak PLV Programme — code: " + refCode + " | Janman Peoples Foundation")} style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: W.accent, color: W.onAccent, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Copy & Share", "कॉपी और शेयर करें")}</button>
         </div>
-        <div style={{ background: "#fff", borderRadius: 12, padding: "14px 16px", marginBottom: 11, border: "1px solid " + W.border }}>
+        <div style={{ background: W.surface, borderRadius: 12, padding: "14px 16px", marginBottom: 11, border: "1px solid " + W.border }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: W.text, marginBottom: 10 }}>{tx("Steps to Refer:", "रेफर करने के कदम:")}</div>
           {[tx("Share your referral code with a community member", "अपना रेफरल कोड किसी समुदाय सदस्य को शेयर करें"), tx("Ask them to open Jan Sahayak → 'Join as PLV'", "उन्हें Jan Sahayak → 'PLV बनें' पर जाने को कहें"), tx("They enter your code in the 'Referred by' field", "वे 'रेफर किया' में आपका कोड डालें"), tx("Janman team contacts them for training within 7 days", "जनमन टीम 7 दिनों में संपर्क करेगी")].map((s, i) => <div key={i} style={{ display: "flex", gap: 8, padding: "7px 0", borderBottom: i < 3 ? "1px solid " + W.border : "none", fontSize: 13, color: W.text }}><span style={{ color: W.accent, fontWeight: 700, minWidth: 17 }}>{i + 1}.</span>{s}</div>)}
         </div>
-        <div style={{ background: "#fff", borderRadius: 12, padding: "14px 16px", border: "1px solid " + W.border }}>
+        <div style={{ background: W.surface, borderRadius: 12, padding: "14px 16px", border: "1px solid " + W.border }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: W.text, marginBottom: 9 }}>{tx("Who makes a good PLV?", "अच्छा PLV कौन बनता है?")}</div>
           {[tx("Youth from the community (18-35 years)", "समुदाय का युवा (18-35 वर्ष)"), tx("Women — especially survivors of rights violations", "महिला — विशेषकर जो अत्याचार से गुजरी हों"), tx("Can read and write (any education level)", "पढ़-लिख सकने वाला (कोई भी शिक्षा)"), tx("Trusted by their community", "जिस पर समुदाय भरोसा करे")].map((q, i) => <div key={i} style={{ fontSize: 13, color: W.text, padding: "3px 0", display: "flex", gap: 8 }}><span style={{ color: W.green }}>✓</span>{q}</div>)}
         </div>

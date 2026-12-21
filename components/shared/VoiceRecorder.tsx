@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Mic, Square } from "lucide-react";
+import Button from "@/components/ui/Button";
+import { useT } from "@/components/i18n/LanguageProvider";
 
 interface Props {
   /** Called once the recording has been uploaded — receives the public URL + duration in seconds. */
@@ -19,9 +22,11 @@ interface Props {
  * and hands the URL back to the parent.
  *
  * Designed for community members who cannot read or write — single tap to
- * record, single tap to stop, automatic upload.
+ * record, single tap to stop, automatic upload. Both modes (compact in chat,
+ * full in forms) share the same recording logic.
  */
 export default function VoiceRecorder({ onUploaded, className, compact, disabled }: Props) {
+  const t = useT();
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed]     = useState(0);
   const [busy, setBusy]           = useState(false);
@@ -40,8 +45,8 @@ export default function VoiceRecorder({ onUploaded, className, compact, disabled
 
   function pickMimeType(): string {
     const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/mpeg"];
-    for (const t of candidates) {
-      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)) return t;
+    for (const c of candidates) {
+      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(c)) return c;
     }
     return "";
   }
@@ -65,8 +70,8 @@ export default function VoiceRecorder({ onUploaded, className, compact, disabled
       tickRef.current = setInterval(() => setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000)), 250);
     } catch (e) {
       setError(e instanceof DOMException && e.name === "NotAllowedError"
-        ? "Microphone access denied. Allow it in your browser to record."
-        : "Couldn't start recording.");
+        ? t("Microphone access denied. Allow it in your browser to record.")
+        : t("Couldn't start recording."));
     }
   }
 
@@ -92,10 +97,10 @@ export default function VoiceRecorder({ onUploaded, className, compact, disabled
       fd.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
-      if (!res.ok) { setError(data.error ?? "Upload failed."); return; }
+      if (!res.ok) { setError(data.error ?? t("Upload failed.")); return; }
       onUploaded(data.url, elapsed);
     } catch {
-      setError("Upload failed.");
+      setError(t("Upload failed."));
     } finally {
       setBusy(false);
       setElapsed(0);
@@ -104,53 +109,49 @@ export default function VoiceRecorder({ onUploaded, className, compact, disabled
 
   const minutes = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const seconds = String(elapsed % 60).padStart(2, "0");
+  const clock = `${minutes}:${seconds}`;
 
   if (compact) {
     return (
       <div className={`inline-flex items-center gap-1.5 ${className ?? ""}`}>
         {!recording ? (
           <button type="button" onClick={start} disabled={disabled || busy}
-            title="Record voice message"
-            className="w-8 h-8 rounded-full flex items-center justify-center transition-opacity hover:opacity-90 disabled:opacity-50"
+            title={t("Record voice message")} aria-label={t("Record voice message")}
+            className="w-8 h-8 rounded-full flex items-center justify-center transition-opacity hover:opacity-80 disabled:opacity-50"
             style={{ background: "var(--bg-secondary)", color: "var(--text)" }}>
-            🎤
+            <Mic size={16} aria-hidden />
           </button>
         ) : (
           <button type="button" onClick={stop}
-            title="Stop recording"
-            className="px-2.5 h-8 rounded-full flex items-center gap-1.5 text-xs font-bold animate-pulse"
+            title={t("Stop recording")} aria-label={t("Stop recording")}
+            className="px-2.5 h-8 rounded-full flex items-center gap-1.5 text-xs font-bold tabular-nums animate-pulse"
             style={{ background: "var(--error-bg)", color: "var(--error-text)" }}>
-            ● {minutes}:{seconds}
+            <Square size={10} fill="currentColor" aria-hidden /> {clock}
           </button>
         )}
-        {busy && <span className="text-[12px] text-(--muted)">uploading…</span>}
-        {error && <span className="text-[12px] text-(--error-text)">{error}</span>}
+        {busy && <span className="text-xs text-(--muted)">{t("uploading…")}</span>}
+        {error && <span className="text-xs" style={{ color: "var(--error-text)" }}>{error}</span>}
       </div>
     );
   }
 
   return (
-    <div className={`rounded-xl border p-3 ${className ?? ""}`}
-      style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-      <div className="flex items-center gap-3">
+    <div className={`rounded-[var(--radius-control)] border border-(--border) bg-(--bg) p-3 ${className ?? ""}`}>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         {!recording ? (
-          <button type="button" onClick={start} disabled={disabled || busy}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
-            style={{ background: "var(--accent)", color: "var(--accent-contrast)" }}>
-            🎤 {busy ? "Uploading…" : "Record Voice"}
-          </button>
+          <Button type="button" onClick={start} disabled={disabled} loading={busy} leftIcon={<Mic size={16} aria-hidden />} className="shrink-0">
+            {busy ? t("Uploading…") : t("Record Voice")}
+          </Button>
         ) : (
-          <button type="button" onClick={stop}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold animate-pulse"
-            style={{ background: "var(--error)", color: "#fff" }}>
-            ⏹ Stop · {minutes}:{seconds}
-          </button>
+          <Button type="button" variant="danger" onClick={stop} className="shrink-0 animate-pulse tabular-nums" leftIcon={<Square size={14} fill="currentColor" aria-hidden />}>
+            {t("Stop")} · {clock}
+          </Button>
         )}
         <p className="text-xs text-(--muted)">
-          Tap once to start, again to stop. We'll upload it for you — no need to type.
+          {t("Tap once to start, again to stop. We'll upload it for you — no need to type.")}
         </p>
       </div>
-      {error && <p className="text-xs text-(--error-text) mt-2">{error}</p>}
+      {error && <p className="text-xs mt-2" style={{ color: "var(--error-text)" }}>{error}</p>}
     </div>
   );
 }

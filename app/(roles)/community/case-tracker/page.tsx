@@ -1,21 +1,18 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import mongoose from "mongoose";
+import { ChevronRight, FolderOpen, Scale } from "lucide-react";
 import { getSessionFromCookies } from "@/lib/auth";
 import { tryConnectDB } from "@/lib/mongoose";
 import Case from "@/models/Case";
 import NoDBBanner from "@/components/shared/NoDBBanner";
+import PageHeader from "@/components/ui/PageHeader";
+import EmptyState from "@/components/ui/EmptyState";
+import { StatusBadge } from "@/components/ui/Badge";
 import { CommunityCasesTabs } from "@/components/community/SectionTabs";
 import { getServerT, getServerLang } from "@/lib/i18n-server";
 import { translateTitles } from "@/lib/translate-batch-server";
-
-const STATUS_STYLE: Record<string, { bg: string; text: string }> = {
-  Open:      { bg: "var(--info-bg)",      text: "var(--info-text)"    },
-  Closed:    { bg: "var(--bg-secondary)", text: "var(--muted)"        },
-  Escalated: { bg: "var(--error-bg)",     text: "var(--error-text)"   },
-  Pending:   { bg: "var(--warning-bg)",   text: "var(--warning-text)" },
-  Dismissed: { bg: "var(--error-bg)",     text: "var(--error-text)"   },
-};
+import { fmtDate } from "@/lib/format";
 
 export default async function CaseTrackerPage() {
   const session = await getSessionFromCookies();
@@ -36,98 +33,79 @@ export default async function CaseTrackerPage() {
 
       <CommunityCasesTabs />
 
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-(--text)">{t("Case Tracker")}</h1>
-          <p className="text-sm text-(--muted) mt-1">
-            {t("Cases registered for you by Janman's social worker / lawyer team. View-only — your team handles updates.")}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        icon={<FolderOpen size={24} />}
+        title={t("Case Tracker")}
+        subtitle={t("Cases registered for you by Janman's social worker / lawyer team. View-only — your team handles updates.")}
+      />
 
       {cases.length === 0 ? (
-        <div className="py-20 text-center rounded-2xl border"
-          style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-          <p className="text-3xl mb-3">⚖️</p>
-          <p className="text-sm text-(--muted)">
-            {dbOk
-              ? t("No cases registered yet — your social worker will add one when there's a matter to track.")
-              : t("Connect database to see your cases.")}
-          </p>
-        </div>
+        <EmptyState
+          icon={<Scale size={20} />}
+          title={dbOk
+            ? t("No cases registered yet — your social worker will add one when there's a matter to track.")
+            : t("Connect database to see your cases.")}
+        />
       ) : (
-        <div className="space-y-3">
+        <ul className="space-y-3">
           {cases.map((c) => {
-            const lastDiary  = c.caseDiary?.[c.caseDiary.length - 1];
-            const docsCount  = c.documents?.length ?? 0;
-            const st         = STATUS_STYLE[c.status] ?? STATUS_STYLE.Closed;
+            const lastDiary = c.caseDiary?.[c.caseDiary.length - 1];
+            const docsCount = c.documents?.length ?? 0;
+            const updatedAt = (c as unknown as { updatedAt?: Date }).updatedAt;
             return (
-              <Link
-                key={String(c._id)}
-                href={`/community/case-tracker/${c._id}`}
-                className="block rounded-2xl border border-(--border) hover:border-(--accent) p-5 transition-all hover:shadow-md group"
-                style={{ background: "var(--surface)", boxShadow: "var(--shadow-xs)" }}
-              >
-                <div className="flex items-start justify-between gap-4 mb-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      {c.caseNumber && (
-                        <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
-                          style={{ background: "color-mix(in srgb,var(--accent) 10%,transparent)", color: "var(--accent)" }}>
-                          {c.caseNumber}
-                        </span>
-                      )}
-                      <span className="text-xs text-(--muted)">{c.path === "criminal" ? t("Criminal") : t("High Court")}</span>
+              <li key={String(c._id)}>
+                <Link
+                  href={`/community/case-tracker/${c._id}`}
+                  className="block rounded-[var(--radius-card)] border border-(--border) bg-(--surface) p-4 sm:p-5 card-lift hover:border-(--accent) transition-colors group"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        {c.caseNumber && (
+                          <span className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded" style={{ background: "var(--accent-subtle)", color: "var(--accent)" }}>
+                            {c.caseNumber}
+                          </span>
+                        )}
+                        <span className="text-xs text-(--muted)">{c.path === "criminal" ? t("Criminal") : t("High Court")}</span>
+                      </div>
+                      <p className="font-semibold text-(--text) truncate group-hover:text-(--accent) transition-colors">
+                        {tt(c.caseTitle)}
+                      </p>
                     </div>
-                    <p className="font-semibold text-(--text) truncate group-hover:text-(--accent) transition-colors">
-                      {tt(c.caseTitle)}
-                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <StatusBadge domain="case" value={c.status} />
+                      <ChevronRight size={16} className="text-(--muted)" aria-hidden />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
-                      style={{ background: st.bg, color: st.text }}>{c.status}</span>
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-4 h-4 text-(--muted)">
-                      <path d="M6 4l4 4-4 4"/>
-                    </svg>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-3 gap-3 mb-3">
-                  <div className="p-2.5 rounded-xl border" style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-                    <p className="text-[11px] text-(--muted) uppercase tracking-wide">{t("Next Hearing")}</p>
-                    <p className="text-sm font-semibold text-(--text) mt-0.5">
-                      {c.nextHearingDate
-                        ? new Date(c.nextHearingDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
-                        : "—"}
-                    </p>
-                  </div>
-                  <div className="p-2.5 rounded-xl border" style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-                    <p className="text-[11px] text-(--muted) uppercase tracking-wide">{t("Documents")}</p>
-                    <p className="text-sm font-semibold text-(--text) mt-0.5">{docsCount} {t("files")}</p>
-                  </div>
-                  <div className="p-2.5 rounded-xl border" style={{ background: "var(--bg)", borderColor: "var(--border)" }}>
-                    <p className="text-[11px] text-(--muted) uppercase tracking-wide">{t("Updated")}</p>
-                    <p className="text-sm font-semibold text-(--text) mt-0.5">
-                      {new Date((c as unknown as { updatedAt: Date }).updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                    </p>
-                  </div>
-                </div>
+                  <dl className="grid grid-cols-3 gap-2 sm:gap-3">
+                    <Tile label={t("Next Hearing")} value={c.nextHearingDate ? fmtDate(c.nextHearingDate) : "—"} />
+                    <Tile label={t("Documents")} value={`${docsCount} ${t("files")}`} />
+                    <Tile label={t("Updated")} value={updatedAt ? fmtDate(updatedAt) : "—"} />
+                  </dl>
 
-                {lastDiary && (
-                  <div className="p-3 rounded-xl border"
-                    style={{ background: "color-mix(in srgb,var(--accent) 5%,transparent)", borderColor: "color-mix(in srgb,var(--accent) 20%,transparent)" }}>
-                    <p className="text-[11px] font-semibold text-(--muted) uppercase tracking-wide mb-1">{t("Latest diary entry")}</p>
-                    <p className="text-sm text-(--text) line-clamp-2">{lastDiary.findings}</p>
-                    <p className="text-xs text-(--muted) mt-1">
-                      {new Date(lastDiary.date).toLocaleDateString("en-IN")}
-                    </p>
-                  </div>
-                )}
-              </Link>
+                  {lastDiary && (
+                    <div className="mt-3 p-3 rounded-[var(--radius-control)] border" style={{ background: "var(--accent-subtle)", borderColor: "var(--accent-muted)" }}>
+                      <p className="text-xs font-semibold text-(--muted) uppercase tracking-wide mb-1">{t("Latest diary entry")}</p>
+                      <p className="text-sm text-(--text) line-clamp-2">{lastDiary.findings}</p>
+                      <p className="text-xs text-(--muted) mt-1">{fmtDate(lastDiary.date, { day: "numeric", month: "short", year: "numeric" })}</p>
+                    </div>
+                  )}
+                </Link>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
+    </div>
+  );
+}
+
+function Tile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="p-2.5 rounded-[var(--radius-control)] border border-(--border) bg-(--bg) min-w-0">
+      <dt className="text-xs text-(--muted) uppercase tracking-wide truncate">{label}</dt>
+      <dd className="text-sm font-semibold text-(--text) mt-0.5 truncate">{value}</dd>
     </div>
   );
 }
