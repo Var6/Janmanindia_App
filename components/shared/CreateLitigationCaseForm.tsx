@@ -31,6 +31,7 @@ import Drawer from "@/components/ui/Drawer";
 import Alert from "@/components/ui/Alert";
 import Stepper from "@/components/ui/Stepper";
 import Field, { Input, Select, Textarea } from "@/components/ui/Field";
+import ComboSelect, { type ComboGroup } from "@/components/ui/ComboSelect";
 import { useToast } from "@/components/ui/ToastProvider";
 import { Spinner } from "@/components/ui/LoadingState";
 
@@ -154,6 +155,22 @@ export default function CreateLitigationCaseForm({ defaultOpen = false }: { defa
       .map((flow) => ({ flow, types: availableTypes.filter((ct) => ct.flow === flow) }))
       .filter((g) => g.types.length > 0);
   }, [availableTypes]);
+  // Same catalogs, reshaped for ComboSelect (a type-to-filter picker, not a
+  // native <select> — a native select's built-in typeahead commits a value
+  // on the very first keystroke with no confirmation, which staff saw as the
+  // case type "auto-entering" itself).
+  const caseTypeGroups = useMemo<ComboGroup[]>(() => {
+    if (typesByFlow.length > 0) {
+      return typesByFlow.map((g) => ({
+        group: t(FLOW_LABELS[g.flow]),
+        options: g.types.map((ct) => ({ value: typeValue(ct), label: ct.code ? `${ct.code} — ${ct.name}` : ct.name })),
+      }));
+    }
+    return CASE_TYPES.map((g) => ({
+      group: g.group,
+      options: g.types.map((ct) => ({ value: ct.code, label: `${ct.code} — ${ct.name}` })),
+    }));
+  }, [typesByFlow, t]);
 
   // When the court level changes, drop a case type that no longer belongs to
   // the new list so we never submit a mismatched (court, type) pair.
@@ -587,27 +604,7 @@ export default function CreateLitigationCaseForm({ defaultOpen = false }: { defa
       <FormSection id="type" n={5} title={t("Type of case & number")}
         subtitle={t("Case types shown match the court selected above (eCourts catalog). Picks which workflow graph drives the case page.")}>
         <Field label={t("Type of case")} required>
-          <Select value={caseType} onChange={e => setCaseType(e.target.value)} required>
-            <option value="" disabled>{t("Choose a case type…")}</option>
-            {/* Cascaded list for Supreme / High Court / District — grouped by flow. */}
-            {typesByFlow.map(g => (
-              <optgroup key={g.flow} label={t(FLOW_LABELS[g.flow])}>
-                {g.types.map(ct => (
-                  <option key={typeValue(ct)} value={typeValue(ct)}>
-                    {ct.code ? `${ct.code} — ${ct.name}` : ct.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-            {/* Fallback grouped catalog for "Other" courts (tribunals etc.). */}
-            {availableTypes.length === 0 && CASE_TYPES.map(g => (
-              <optgroup key={g.group} label={g.group}>
-                {g.types.map(ct => (
-                  <option key={ct.code + g.group} value={ct.code}>{ct.code} — {ct.name}</option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
+          <ComboSelect value={caseType} onChange={setCaseType} placeholder={t("Search or choose a case type…")} groups={caseTypeGroups} />
         </Field>
 
         <div className="pt-2">

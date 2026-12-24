@@ -10,10 +10,17 @@ import Card from "@/components/ui/Card";
 import Drawer from "@/components/ui/Drawer";
 import Alert from "@/components/ui/Alert";
 import Field, { Input, Select, Textarea } from "@/components/ui/Field";
+import ComboSelect, { type ComboGroup } from "@/components/ui/ComboSelect";
 import { useToast } from "@/components/ui/ToastProvider";
 import { Spinner } from "@/components/ui/LoadingState";
 
 type Community = { _id: string; name: string; email: string; phone?: string };
+
+// Flattened once at module scope — CASE_TYPES is a static catalog, not per-render state.
+const CASE_TYPE_GROUPS: ComboGroup[] = CASE_TYPES.map((g) => ({
+  group: g.group,
+  options: g.types.map((ct) => ({ value: ct.code, label: `${ct.code} — ${ct.name}${ct.hi ? ` · ${ct.hi}` : ""}` })),
+}));
 
 /**
  * Minimal staff intake (social worker / director). Opens in a right-hand
@@ -243,18 +250,7 @@ export default function CreateCaseForm({ defaultOpen = false, detailHrefBase }: 
       </Field>
 
       <Field label={t("Case Type")} required hint={t("We'll route the workflow (criminal / high court) automatically based on the selected type.")}>
-        <Select value={caseType} onChange={(e) => setCaseType(e.target.value)} required>
-          <option value="" disabled>{t("Choose a case type…")}</option>
-          {CASE_TYPES.map((g) => (
-            <optgroup key={g.group} label={g.group}>
-              {g.types.map((ct) => (
-                <option key={ct.code + g.group} value={ct.code}>
-                  {ct.code} — {ct.name}{ct.hi ? ` · ${ct.hi}` : ""}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
+        <ComboSelect value={caseType} onChange={setCaseType} placeholder={t("Search or choose a case type…")} groups={CASE_TYPE_GROUPS} />
       </Field>
 
       {/* Project — which programme/grant (e.g. GBV) funds this case */}
