@@ -56,3 +56,6 @@ next-env.d.ts
 
 # Local Claude harness state — keep out of source control
 .claude/
+
+# Private documents (cost plans, internal design PDFs) — never push to the public repo
+/docs/private/
