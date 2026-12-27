@@ -84,6 +84,10 @@ export default function ComboSelect({
         placeholder={placeholder}
         onFocus={() => { setOpen(true); setQuery(""); setHighlight(0); }}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); setHighlight(0); }}
+        // Leaving by keyboard (Tab) must close the list too, or it stays open
+        // over the fields below. Option clicks use onMouseDown+preventDefault,
+        // so they never blur the input and are unaffected.
+        onBlur={() => { setOpen(false); setQuery(""); }}
         onKeyDown={(e) => {
           if (!open) {
             if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); setOpen(true); setQuery(""); setHighlight(0); }

@@ -1,24 +1,33 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
+
+const subscribeNoop = () => () => {};
 
 /** Off-canvas panel (mobile nav, create flows, mobile filters). Portal + backdrop + Esc + scroll lock. */
 export default function Drawer({ open, onClose, side = "right", title, children, widthClass, className }: {
   open: boolean; onClose: () => void; side?: "left" | "right" | "bottom"; title?: ReactNode; children: ReactNode;
   /** e.g. "max-w-sm" (default) — ignored for side="bottom". */ widthClass?: string; className?: string;
 }) {
-  const [mounted, setMounted] = useState(false);
+  // True only in the browser (the portal needs document.body).
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
   const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => setMounted(true), []);
+  // Callers pass an inline `onClose`, so its identity changes on every parent
+  // render (i.e. on every keystroke in a form inside the drawer). Keep the
+  // latest one in a ref so the open/focus effect below runs only when the
+  // drawer actually opens — otherwise it re-focused the panel after each
+  // character, pulling focus out of the field being typed in.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
     document.addEventListener("keydown", onKey); panel.current?.focus();
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [open, onClose]);
+  }, [open]);
   if (!mounted || !open) return null;
   const pos = side === "left" ? "inset-y-0 left-0 h-dvh" : side === "right" ? "inset-y-0 right-0 h-dvh" : "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-[var(--radius-card)]";
   return createPortal(
